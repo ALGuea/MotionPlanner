@@ -4,6 +4,9 @@ import numpy as np
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 
+# Toggle for path plotting
+PLOT_PATH = False  # Set to False to disable path plotting
+
 def draw_axes(ax, length=0.3):
     # Draw x-axis (red)
     ax.plot([0, length], [0, 0], [0, 0], 'r', linewidth=2)
@@ -51,6 +54,8 @@ trajectory.append(T_place_down)
 # 6. Move back up after placing
 trajectory.append(T_place)
 
+# 7. Move back to original start
+trajectory.append(T_start)
 
 # Print the trajectory points
 for i, T in enumerate(trajectory):
@@ -102,41 +107,42 @@ print(q_start)
 print("\nFinal joint configuration:")
 print(smooth_trajectory[-1])
 
-# Create a 3D plot of the trajectory
-fig = plt.figure(figsize=(10, 8))
-ax = fig.add_subplot(111, projection='3d')
+if PLOT_PATH:
+    # Create a 3D plot of the trajectory
+    fig = plt.figure(figsize=(10, 8))
+    ax = fig.add_subplot(111, projection='3d')
 
-# Extract x, y, z coordinates from the smooth trajectory
-x = []
-y = []
-z = []
-for q in smooth_trajectory:
-    T = robot.fkine(q)
-    x.append(T.t[0])
-    y.append(T.t[1])
-    z.append(T.t[2])
+    # Extract x, y, z coordinates from the smooth trajectory
+    x = []
+    y = []
+    z = []
+    for q in smooth_trajectory:
+        T = robot.fkine(q)
+        x.append(T.t[0])
+        y.append(T.t[1])
+        z.append(T.t[2])
 
-# Plot the smooth trajectory
-ax.plot(x, y, z, 'b-', linewidth=2, label='Smooth Trajectory')
+    # Plot the smooth trajectory
+    ax.plot(x, y, z, 'b-', linewidth=2, label='Smooth Trajectory')
 
-# Plot the original waypoints
-waypoints_x = [T.t[0] for T in trajectory]
-waypoints_y = [T.t[1] for T in trajectory]
-waypoints_z = [T.t[2] for T in trajectory]
-ax.plot(waypoints_x, waypoints_y, waypoints_z, 'ro', markersize=6, label='Waypoints')
+    # Plot the original waypoints
+    waypoints_x = [T.t[0] for T in trajectory]
+    waypoints_y = [T.t[1] for T in trajectory]
+    waypoints_z = [T.t[2] for T in trajectory]
+    ax.plot(waypoints_x, waypoints_y, waypoints_z, 'ro', markersize=6, label='Waypoints')
 
-# Add labels for each waypoint
-for i, (xi, yi, zi) in enumerate(zip(waypoints_x, waypoints_y, waypoints_z)):
-    ax.text(xi, yi, zi, f'P{i+1}', fontsize=10)
+    # Add labels for each waypoint
+    for i, (xi, yi, zi) in enumerate(zip(waypoints_x, waypoints_y, waypoints_z)):
+        ax.text(xi, yi, zi, f'P{i+1}', fontsize=10)
 
-# Set labels and title
-ax.set_xlabel('X')
-ax.set_ylabel('Y')
-ax.set_zlabel('Z')
-ax.set_title('End-Effector Trajectory')
-ax.legend()
+    # Set labels and title
+    ax.set_xlabel('X')
+    ax.set_ylabel('Y')
+    ax.set_zlabel('Z')
+    ax.set_title('End-Effector Trajectory')
+    ax.legend()
 
-# Show the plot
-plt.show()
+    # Show the plot
+    plt.show()
 
 env.hold()
