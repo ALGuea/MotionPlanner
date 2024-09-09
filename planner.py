@@ -4,9 +4,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 
-# Toggle for path plotting
-PLOT_PATH = False  # Set to False to disable path plotting
-
 def draw_axes(ax, length=0.3):
     # Draw x-axis (red)
     ax.plot([0, length], [0, 0], [0, 0], 'r', linewidth=2)
@@ -15,134 +12,124 @@ def draw_axes(ax, length=0.3):
     # Draw z-axis (blue)
     ax.plot([0, 0], [0, 0], [0, length], 'b', linewidth=2)
 
-# Create the robot model
-robot = rtb.models.UR10()
+class TrajectoryPlanner:
+    def __init__(self, steps=200, use_gripper=False):
+        self.robot = rtb.models.UR10()
+        self.steps = steps  # Number of steps between waypoints
+        self.use_gripper = use_gripper  # Option to add the 7th joint (gripper)
 
-# Define a custom starting pose (in radians)
-q_start = np.array([-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0])
+    def generate_smooth_trajectory(self):
+        # Define a custom starting pose (in radians)
+        q_start = np.array([-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0])
 
-# Set the robot to the starting configuration
-robot.q = q_start
+        # Set the robot to the starting configuration
+        self.robot.q = q_start
 
-# Get the current end-effector position (start point)
-T_start = robot.fkine(q_start)
-print("Start point:")
-print(T_start)
+        # Get the current end-effector position (start point)
+        T_start = self.robot.fkine(q_start)
 
-trajectory = []
-delta_z = 0.25  # Vertical movement
-delta_y = 0.45  # Horizontal movement
+        trajectory = []
+        delta_z = 0.25  # Vertical movement
+        delta_y = 0.45  # Horizontal movement
 
-# 1. Start point
-trajectory.append(T_start)
+        # Generate trajectory points with gripper states
+        trajectory = [
+            (T_start, 0),  # Start with gripper off
+            (T_start * SE3.Tx(delta_z), 1),  # Move vertically and turn gripper on
+            (T_start, 1),  # Gripper remains on
+            (T_start * SE3.Ty(delta_y), 1),  # Move horizontally, gripper on
+            (T_start * SE3.Ty(delta_y) * SE3.Tx(delta_z), 0),  # Move diagonally, gripper off
+            (T_start * SE3.Ty(delta_y), 0),  # Move horizontally, gripper off
+            (T_start, 0)  # Back to start position and turn gripper off
+        ]
 
-# 2. Move down to pick
-T_pick_down = T_start * SE3.Tx(delta_z)
-trajectory.append(T_pick_down)
+        # Calculate inverse kinematics for each point
+        q_trajectory = []
+        q_current = q_start
+        gripper_states = []
 
-# 3. Move back up after picking
-trajectory.append(T_start)
+        for T, gripper in trajectory:
+            sol = self.robot.ik_LM(T, q0=q_current)
+            if sol[0] is not None:
+                q_trajectory.append(sol[0])
+                q_current = sol[0]
+                gripper_states.append(gripper)  # Store the gripper state (on/off)
+            else:
+                print(f"Warning: No IK solution found for point {len(q_trajectory)+1}")
+                q_trajectory.append(q_current if q_trajectory else q_start)
+                gripper_states.append(gripper)  # Keep the same gripper state
 
-# 4. Move to place position
-T_place = T_start * SE3.Ty(delta_y)
-trajectory.append(T_place)
+        # Generate a smooth joint space trajectory
+        smooth_trajectory = []
+        smooth_gripper = []
 
-# 5. Move down to place
-T_place_down = T_place * SE3.Tx(delta_z)
-trajectory.append(T_place_down)
+        for i in range(len(q_trajectory) - 1):
+            traj = rtb.jtraj(q_trajectory[i], q_trajectory[i+1], self.steps)  # Use the steps parameter
+            smooth_trajectory.extend(traj.q.tolist())
+            # Interpolate gripper state (hold it constant between points)
+            smooth_gripper.extend([gripper_states[i]] * self.steps)
 
-# 6. Move back up after placing
-trajectory.append(T_place)
-
-# 7. Move back to original start
-trajectory.append(T_start)
-
-# Print the trajectory points
-for i, T in enumerate(trajectory):
-    print(f"\nPoint {i+1}:")
-    print(T)
-
-# Calculate inverse kinematics for each point
-q_trajectory = []
-q_current = q_start  # Start with the initial configuration
-
-for T in trajectory:
-    sol = robot.ik_LM(T, q0=q_current)  # Use current config as initial guess
-    if sol[0] is not None:
-        q_trajectory.append(sol[0])
-        q_current = sol[0]  # Update current configuration
-    else:
-        print(f"Warning: No IK solution found for point {len(q_trajectory)+1}")
-        if q_trajectory:
-            q_trajectory.append(q_trajectory[-1])  # Repeat last valid configuration
+        # Add the 7th joint if `use_gripper` is set to True
+        if self.use_gripper:
+            extended_trajectory = self.add_gripper(smooth_trajectory, smooth_gripper)
         else:
-            q_trajectory.append(q_start)  # Use start configuration if no valid solution yet
+            extended_trajectory = smooth_trajectory
 
-# Generate a smooth joint space trajectory
-smooth_trajectory = []
-steps = 50  # Number of steps between each waypoint
+        return extended_trajectory
 
-for i in range(len(q_trajectory) - 1):
-    traj = rtb.jtraj(q_trajectory[i], q_trajectory[i+1], steps)
-    smooth_trajectory.extend(traj.q.tolist())
+    def add_gripper(self, trajectory, gripper_states):
+        extended_trajectory = []
+        for q, gripper in zip(trajectory, gripper_states):
+            # Append the 7th joint value (gripper state) to the trajectory
+            extended_trajectory.append(np.append(q, gripper))
 
-# Visualize the trajectory
-env = rtb.backends.PyPlot.PyPlot()
-env.launch()
-env.add(robot)
+        return extended_trajectory
 
-# Add world frame
-draw_axes(env.ax)
+    def plot_trajectory(self, trajectory):
+        # Create a 3D plot of the trajectory
+        fig = plt.figure(figsize=(10, 8))
+        ax = fig.add_subplot(111, projection='3d')
 
-# Animate the smooth trajectory
-for q in smooth_trajectory:
-    robot.q = q
-    env.step(0.05)
+        # Extract x, y, z coordinates from the trajectory
+        x, y, z = [], [], []
+        for q in trajectory:
+            T = self.robot.fkine(q[:6])  # Only use the first 6 joints for plotting
+            x.append(T.t[0])
+            y.append(T.t[1])
+            z.append(T.t[2])
 
-print("Animation complete. Close the plot window to exit.")
+        # Plot the smooth trajectory
+        ax.plot(x, y, z, 'b-', linewidth=2, label='Smooth Trajectory')
 
-# Print the start and end joint configurations
-print("\nStarting joint configuration:")
-print(q_start)
-print("\nFinal joint configuration:")
-print(smooth_trajectory[-1])
+        # Set labels and title
+        ax.set_xlabel('X')
+        ax.set_ylabel('Y')
+        ax.set_zlabel('Z')
+        ax.set_title('End-Effector Trajectory')
+        ax.legend()
 
-if PLOT_PATH:
-    # Create a 3D plot of the trajectory
-    fig = plt.figure(figsize=(10, 8))
-    ax = fig.add_subplot(111, projection='3d')
+        plt.show()
 
-    # Extract x, y, z coordinates from the smooth trajectory
-    x = []
-    y = []
-    z = []
-    for q in smooth_trajectory:
-        T = robot.fkine(q)
-        x.append(T.t[0])
-        y.append(T.t[1])
-        z.append(T.t[2])
+    def animate_trajectory(self, smooth_trajectory):
+        # Visualize the trajectory
+        env = rtb.backends.PyPlot.PyPlot()
+        env.launch()
+        env.add(self.robot)
 
-    # Plot the smooth trajectory
-    ax.plot(x, y, z, 'b-', linewidth=2, label='Smooth Trajectory')
+        # Add world frame
+        draw_axes(env.ax)
 
-    # Plot the original waypoints
-    waypoints_x = [T.t[0] for T in trajectory]
-    waypoints_y = [T.t[1] for T in trajectory]
-    waypoints_z = [T.t[2] for T in trajectory]
-    ax.plot(waypoints_x, waypoints_y, waypoints_z, 'ro', markersize=6, label='Waypoints')
+        # Animate the smooth trajectory
+        for q in smooth_trajectory:
+            self.robot.q = q[:6]  # Animate using the first 6 joints
+            env.step(0.05)
 
-    # Add labels for each waypoint
-    for i, (xi, yi, zi) in enumerate(zip(waypoints_x, waypoints_y, waypoints_z)):
-        ax.text(xi, yi, zi, f'P{i+1}', fontsize=10)
+        print("Animation complete. Close the plot window to exit.")
 
-    # Set labels and title
-    ax.set_xlabel('X')
-    ax.set_ylabel('Y')
-    ax.set_zlabel('Z')
-    ax.set_title('End-Effector Trajectory')
-    ax.legend()
-
-    # Show the plot
-    plt.show()
-
-env.hold()
+if __name__ == "__main__":
+    # You can pass the number of steps and use_gripper when creating the planner
+    planner = TrajectoryPlanner(steps=500, use_gripper=True)  # Set use_gripper to True to add the 7th joint
+    smooth_trajectory = planner.generate_smooth_trajectory()
+    planner.plot_trajectory(smooth_trajectory)
+    planner.animate_trajectory(smooth_trajectory)
+    print("Trajectory generation, plotting, and animation complete.")
