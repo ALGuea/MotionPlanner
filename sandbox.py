@@ -163,12 +163,20 @@ class MujocoSimulator:
         command_array = np.array(commands)
         achieved_array = np.array(achieved_positions)
         joint_mse = np.mean((achieved_array - command_array) ** 2, axis=0)
+        joint_range = np.ptp(command_array, axis=0)
+        joint_error_percent = np.divide(
+            np.sqrt(joint_mse),
+            joint_range,
+            out=np.zeros_like(joint_mse),
+            where=joint_range > 1e-12,
+        ) * 100.0
         error_log = {
             'time': np.array(times),
             'command': command_array,
             'achieved': achieved_array,
             'mse': np.array(mse),
             'joint_mse': joint_mse,
+            'joint_error_percent': joint_error_percent,
             'joint_names': joint_names,
         }
         if error_plot:
@@ -196,7 +204,7 @@ class MujocoSimulator:
         times = error_log['time']
         commands = error_log['command']
         achieved = error_log['achieved']
-        joint_mse = error_log['joint_mse']
+        joint_error_percent = error_log['joint_error_percent']
         joint_names = error_log['joint_names']
 
         joint_count = commands.shape[1]
@@ -210,11 +218,9 @@ class MujocoSimulator:
                     label='Kinematic trajectory')
             ax.plot(times, achieved[:, i], color='tab:orange', linewidth=1.2,
                     linestyle='--', label='MuJoCo sensed position')
-            mse_rad2 = joint_mse[i]
-            mse_deg2 = mse_rad2 * (180.0 / np.pi) ** 2
             ax.set_title(
                 f'{joint_names[i] or f"Joint {i + 1}"} '
-                f'(MSE: {mse_rad2:.2e} rad^2 / {mse_deg2:.2e} deg^2)'
+                f'(error: {joint_error_percent[i]:.1f}%)'
             )
             ax.set_ylabel('Position (rad)')
             ax.ticklabel_format(useOffset=False)

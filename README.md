@@ -78,7 +78,7 @@ GIF mirrors it with `azim=300, elev=20`. Override per-script with
 saves per-joint tracking plots with radians on the left axis and degrees on the
 right axis. Each subplot overlays the *kinematic trajectory* sent to the actuator
 with the *MuJoCo sensed joint position* from the dynamic simulation, and reports
-that joint's MSE in both `rad^2` and `deg^2`.
+a compact normalized tracking error percentage for that joint.
 
 ## Dependencies
 
