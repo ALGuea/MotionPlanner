@@ -108,9 +108,10 @@ class MujocoSimulator:
         objects (e.g. a knocked sphere) finish settling on camera.
 
         While running, the commanded joint angles (the kinematic path fed to the
-        actuators) and the achieved joint angles (what physics produces) are logged.
-        If `error_plot` is given, an MSE-over-time graph of the two is saved there.
-        Returns the error log as a dict of arrays.
+        actuators) and the achieved joint angles (MuJoCo qpos for the actuated
+        joints) are logged. If `error_plot` is given, each joint's commanded
+        kinematic trajectory is plotted against the sensed dynamic joint position.
+        Returns the tracking log as a dict of arrays.
         """
         import imageio
 
@@ -133,15 +134,17 @@ class MujocoSimulator:
         total_steps = len(trajectory) + settle_steps
 
         frames = []
-        times, mse = [], []
+        times, commands, achieved_positions, mse = [], [], [], []
         for step in range(total_steps):
             command = np.asarray(iterator.next(), dtype=float)
             self.data.ctrl[:] = command
             mujoco.mj_step(self.model, self.data)
 
             # Tracking error: commanded (kinematic path) vs achieved (physics) joints.
-            achieved = self.data.qpos[qpos_adr]
+            achieved = self.data.qpos[qpos_adr].copy()
             times.append(self.data.time)
+            commands.append(command.copy())
+            achieved_positions.append(achieved)
             mse.append(float(np.mean((achieved - command) ** 2)))
 
             if step % render_every == 0:
@@ -152,9 +155,20 @@ class MujocoSimulator:
         imageio.mimsave(filename, frames, fps=fps)
         print(f"Saved MuJoCo simulation video to {filename} ({len(frames)} frames)")
 
-        error_log = {'time': np.array(times), 'mse': np.array(mse)}
+        joint_names = [
+            mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_JOINT, int(joint_id))
+            or f'joint_{i + 1}'
+            for i, joint_id in enumerate(actuated_joints)
+        ]
+        error_log = {
+            'time': np.array(times),
+            'command': np.array(commands),
+            'achieved': np.array(achieved_positions),
+            'mse': np.array(mse),
+            'joint_names': joint_names,
+        }
         if error_plot:
-            self._save_error_plot(error_log['time'], error_log['mse'], error_plot)
+            self._save_error_plot(error_log, error_plot)
         return error_log
 
     def _make_camera(self, camera):
@@ -169,22 +183,48 @@ class MujocoSimulator:
         cam.lookat[:] = params['lookat']
         return cam
 
-    def _save_error_plot(self, times, mse, filename):
-        """Save an MSE-over-time graph of physics-sim vs kinematic-path tracking."""
+    def _save_error_plot(self, error_log, filename):
+        """Save per-joint command vs sensed-position tracking plots."""
         import matplotlib
         matplotlib.use('Agg')  # headless-safe; just writes the file
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(8, 4))
-        ax.plot(times, mse, color='tab:red', linewidth=1.5)
-        ax.set_xlabel('Time (s)')
-        ax.set_ylabel('Joint MSE (rad$^2$)')
-        ax.set_title('Tracking error: physics sim vs kinematic path')
-        ax.grid(True, alpha=0.3)
-        fig.tight_layout()
+        times = error_log['time']
+        commands = error_log['command']
+        achieved = error_log['achieved']
+        joint_names = error_log['joint_names']
+
+        joint_count = commands.shape[1]
+        rows = int(np.ceil(joint_count / 2))
+        fig, axes = plt.subplots(rows, 2, figsize=(12, 2.8 * rows), sharex=True)
+        axes = np.asarray(axes).reshape(-1)
+
+        for i in range(joint_count):
+            ax = axes[i]
+            ax.plot(times, commands[:, i], color='tab:blue', linewidth=1.4,
+                    label='Kinematic trajectory')
+            ax.plot(times, achieved[:, i], color='tab:orange', linewidth=1.2,
+                    linestyle='--', label='MuJoCo sensed position')
+            ax.set_title(joint_names[i] or f'Joint {i + 1}')
+            ax.set_ylabel('Position (rad)')
+            ax.ticklabel_format(useOffset=False)
+            ax.grid(True, alpha=0.3)
+
+        for ax in axes[joint_count:]:
+            ax.set_visible(False)
+
+        for ax in axes[-2:]:
+            if ax.get_visible():
+                ax.set_xlabel('Time (s)')
+
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.suptitle('Joint tracking: kinematic trajectory vs MuJoCo physics', y=0.985)
+        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.955),
+                   ncol=2)
+        fig.tight_layout(rect=(0, 0, 1, 0.91))
         fig.savefig(filename, dpi=120)
         plt.close(fig)
-        print(f"Saved tracking-error plot to {filename}")
+        print(f"Saved joint tracking plot to {filename}")
 
     def _collect_data(self, current_time):
         return {
@@ -210,7 +250,7 @@ def main():
                         help="Extra physics steps to record after the trajectory ends "
                              "(lets free objects settle on camera)")
     parser.add_argument('--error-plot', metavar='FILE', nargs='?', const='tracking_error.png',
-                        help="Save an MSE-over-time graph of physics vs kinematic path "
+                        help="Save per-joint kinematic vs MuJoCo tracking plots "
                              "(default tracking_error.png); only applies with --record")
     parser.add_argument('--azimuth', type=float, default=MujocoSimulator.DEFAULT_CAMERA['azimuth'],
                         help="Camera azimuth (degrees)")
