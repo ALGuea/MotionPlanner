@@ -27,8 +27,8 @@ Generates a smooth joint-space trajectory using
 4. Interpolates between waypoints with quintic joint trajectories (`jtraj`,
    `steps` points each) for smooth motion.
 5. Optionally appends a 7th "gripper" channel (`use_gripper`).
-6. Helpers to plot the EE path in 3D (matplotlib) and animate it in the toolbox's
-   PyPlot backend.
+6. Helpers to plot the EE path in 3D (matplotlib), animate it in the toolbox's
+   PyPlot backend, and save the animation to a video (`save_trajectory_video`).
 
 ### `sandbox.py` — `MujocoSimulator`
 Plays the trajectory back in MuJoCo physics using the `mujoco_menagerie` UR10e
@@ -38,18 +38,43 @@ scene:
   `data.ctrl` (the actuators), and renders it in the interactive viewer.
 - `TrajectoryIterator` walks the trajectory and holds the last pose once it runs out.
 - Collects per-step data (time, `qpos`, `qvel`) for later analysis.
+- `record_video` runs headless, renders frames with an offscreen `mujoco.Renderer`,
+  and writes them to a video file — no interactive viewer required.
 
 ## Running
 
+Interactive:
+
 ```fish
-python sandbox.py
+python sandbox.py                 # MuJoCo viewer
+python planner.py                 # 3D plot + PyPlot animation
+python sandbox.py --scene my_scene.xml   # use a custom scene
 ```
+
+### Recording videos
+
+```fish
+# Kinematic path from roboticstoolbox -> kinematic_path.gif
+python planner.py --video
+
+# MuJoCo physics sim -> mujoco_sim.mp4 (headless offscreen render)
+MUJOCO_GL=egl python sandbox.py --record
+
+# Let free objects (e.g. a knocked sphere) settle on camera after the path ends
+MUJOCO_GL=egl python sandbox.py --record --settle-steps 300
+```
+
+Both `--video` and `--record` take an optional filename; the extension picks the
+format (`.gif`, or `.mp4` with the ffmpeg plugin). On headless machines set
+`MUJOCO_GL=egl` (or `osmesa`) so the offscreen renderer can create a GL context.
 
 ## Dependencies
 
 - `roboticstoolbox-python`, `spatialmath-python`
 - `mujoco`
 - `matplotlib`, `numpy`
+- `imageio` (with the ffmpeg plugin for `.mp4`: `pip install 'imageio[ffmpeg]'`) —
+  for MuJoCo video recording
 - A sibling checkout of
   [`mujoco_menagerie`](https://github.com/google-deepmind/mujoco_menagerie) at
   `../mujoco_menagerie`

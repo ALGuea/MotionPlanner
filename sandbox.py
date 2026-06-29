@@ -86,6 +86,40 @@ class MujocoSimulator:
 
         return True
 
+    def record_video(self, trajectory, filename='mujoco_sim.mp4', fps=60,
+                     width=1280, height=720, camera=-1, settle_steps=0):
+        """Run the trajectory headless, render offscreen, and write a video file.
+
+        Steps the physics while rendering frames with an offscreen mujoco.Renderer
+        (no interactive viewer needed) and writes them to `filename` via imageio.
+        Requires `imageio` with the ffmpeg plugin for `.mp4` (pip install
+        'imageio[ffmpeg]'); a `.gif` extension also works. On headless machines set
+        the env var MUJOCO_GL=egl (or osmesa) before launching.
+
+        `settle_steps` lets the sim run extra steps after the trajectory ends so any
+        free-floating objects (e.g. a knocked sphere) finish settling on camera.
+        """
+        import imageio
+
+        renderer = mujoco.Renderer(self.model, height=height, width=width)
+        iterator = TrajectoryIterator(trajectory)
+
+        timestep = self.model.opt.timestep
+        render_every = max(1, round((1.0 / fps) / timestep))
+        total_steps = len(trajectory) + settle_steps
+
+        frames = []
+        for step in range(total_steps):
+            self.data.ctrl[:] = iterator.next()
+            mujoco.mj_step(self.model, self.data)
+            if step % render_every == 0:
+                renderer.update_scene(self.data, camera=camera)
+                frames.append(renderer.render())
+
+        renderer.close()
+        imageio.mimsave(filename, frames, fps=fps)
+        print(f"Saved MuJoCo simulation video to {filename} ({len(frames)} frames)")
+
     def _collect_data(self, current_time):
         return {
             'time': current_time,
@@ -96,19 +130,37 @@ class MujocoSimulator:
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="UR10e MuJoCo trajectory sandbox")
+    parser.add_argument('--scene', default='../mujoco_menagerie/universal_robots_ur10e/scene.xml',
+                        help="Path to the MuJoCo scene XML")
+    parser.add_argument('--steps', type=int, default=300,
+                        help="Interpolation steps between waypoints")
+    parser.add_argument('--record', metavar='FILE', nargs='?', const='mujoco_sim.mp4',
+                        help="Render headless and save a video to FILE (default mujoco_sim.mp4) "
+                             "instead of opening the interactive viewer")
+    parser.add_argument('--settle-steps', type=int, default=0,
+                        help="Extra physics steps to record after the trajectory ends "
+                             "(lets free objects settle on camera)")
+    args = parser.parse_args()
+
     # Initialize planner and generate trajectory
     # The UR10e scene has 6 actuators and no gripper, so keep the trajectory 6-DOF.
-    planner = TrajectoryPlanner(steps=300, use_gripper=False)
+    planner = TrajectoryPlanner(steps=args.steps, use_gripper=False)
     q_trajectory = planner.generate_smooth_trajectory()
 
-
-    # Initialize MuJoCo simulation  
-    simulator = MujocoSimulator('../mujoco_menagerie/universal_robots_ur10e/scene.xml')
+    # Initialize MuJoCo simulation
+    simulator = MujocoSimulator(args.scene)
     simulator.set_initial_conditions()
 
-    # Run simulation with viewer
-    print("Running simulation with viewer...")
-    data_with_viewer = simulator.run_simulation(q_trajectory, use_viewer=True)
+    if args.record:
+        print(f"Recording simulation to {args.record}...")
+        simulator.record_video(q_trajectory, filename=args.record,
+                               settle_steps=args.settle_steps)
+    else:
+        print("Running simulation with viewer...")
+        simulator.run_simulation(q_trajectory, use_viewer=True)
 
 if __name__ == "__main__":
     main()

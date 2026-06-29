@@ -126,10 +126,37 @@ class TrajectoryPlanner:
 
         print("Animation complete. Close the plot window to exit.")
 
+    def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif', dt=0.05):
+        """Render the kinematic path with the roboticstoolbox PyPlot backend and save it.
+
+        The robot is animated through the joint trajectory and each frame is written
+        to `filename`. A `.gif` extension is the most reliable (uses matplotlib's
+        Pillow writer); other extensions need a matching matplotlib writer (e.g.
+        ffmpeg for `.mp4`). Runs without a display if matplotlib uses the Agg backend.
+        """
+        # robot.plot expects an (N, 6) array of joint configurations.
+        q = np.array([np.asarray(qi)[:6] for qi in smooth_trajectory])
+        self.robot.plot(q, dt=dt, movie=filename)
+        print(f"Saved kinematic path video to {filename}")
+
 if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="UR10 kinematic trajectory planner")
+    parser.add_argument('--steps', type=int, default=500,
+                        help="Interpolation steps between waypoints")
+    parser.add_argument('--video', metavar='FILE', nargs='?', const='kinematic_path.gif',
+                        help="Save the kinematic animation to FILE (default kinematic_path.gif) "
+                             "instead of opening interactive plots")
+    args = parser.parse_args()
+
     # You can pass the number of steps and use_gripper when creating the planner
-    planner = TrajectoryPlanner(steps=500, use_gripper=True)  # Set use_gripper to True to add the 7th joint
+    planner = TrajectoryPlanner(steps=args.steps, use_gripper=False)
     smooth_trajectory = planner.generate_smooth_trajectory()
-    planner.plot_trajectory(smooth_trajectory)
-    planner.animate_trajectory(smooth_trajectory)
-    print("Trajectory generation, plotting, and animation complete.")
+
+    if args.video:
+        planner.save_trajectory_video(smooth_trajectory, filename=args.video)
+    else:
+        planner.plot_trajectory(smooth_trajectory)
+        planner.animate_trajectory(smooth_trajectory)
+        print("Trajectory generation, plotting, and animation complete.")
