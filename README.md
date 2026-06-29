@@ -60,13 +60,24 @@ python planner.py --video
 # MuJoCo physics sim -> mujoco_sim.mp4 (headless offscreen render)
 MUJOCO_GL=egl python sandbox.py --record
 
-# Let free objects (e.g. a knocked sphere) settle on camera after the path ends
-MUJOCO_GL=egl python sandbox.py --record --settle-steps 300
+# Physics sim + tracking-error graph, settling free objects on camera
+MUJOCO_GL=egl python sandbox.py --record --error-plot --settle-steps 300
 ```
 
 Both `--video` and `--record` take an optional filename; the extension picks the
 format (`.gif`, or `.mp4` with the ffmpeg plugin). On headless machines set
 `MUJOCO_GL=egl` (or `osmesa`) so the offscreen renderer can create a GL context.
+
+**Matching camera.** Both videos default to the same viewpoint so they line up
+side-by-side as demos: MuJoCo uses `azimuth=120, elevation=-20` and the kinematic
+GIF mirrors it with `azim=120, elev=20`. Override per-script with
+`--azimuth/--elevation/--distance` (sandbox) or `--azim/--elev` (planner).
+
+**Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
+saves an MSE-over-time plot of the *commanded* joint angles (the kinematic path fed
+to the actuators) versus the *achieved* joint angles from physics. The error grows
+during fast motion and decays as the arm settles at each waypoint — a direct view of
+the gap between idealized kinematics and dynamics.
 
 ## Dependencies
 
