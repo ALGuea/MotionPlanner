@@ -54,7 +54,7 @@ python sandbox.py --scene my_scene.xml   # use a custom scene
 ### Recording videos
 
 ```fish
-# Kinematic path from roboticstoolbox -> kinematic_path.gif
+# Kinematic path from roboticstoolbox -> kinematic_path.gif (1280x720 by default)
 python planner.py --video
 
 # MuJoCo physics sim -> mujoco_sim.mp4 (headless offscreen render)
@@ -71,7 +71,8 @@ format (`.gif`, or `.mp4` with the ffmpeg plugin). On headless machines set
 **Matching camera.** Both videos default to the same viewpoint so they line up
 side-by-side as demos: MuJoCo uses `azimuth=300, elevation=-20` and the kinematic
 GIF mirrors it with `azim=300, elev=20`. Override per-script with
-`--azimuth/--elevation/--distance` (sandbox) or `--azim/--elev` (planner).
+`--azimuth/--elevation/--distance` (sandbox) or
+`--azim/--elev/--width/--height` (planner).
 
 **Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
 saves an MSE-over-time plot of the *commanded* joint angles (the kinematic path fed

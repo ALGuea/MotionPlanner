@@ -128,7 +128,8 @@ class TrajectoryPlanner:
 
     def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif',
                               dt=0.05, max_frames=200, elev=20.0, azim=300.0,
-                              xlim=(-0.8, 1.0), ylim=(-1.0, 0.8), zlim=(0.0, 1.4)):
+                              xlim=(-0.8, 1.0), ylim=(-1.0, 0.8), zlim=(0.0, 1.4),
+                              width=1280, height=720, dpi=100):
         """Animate the kinematic path with the PyPlot backend and save it to a GIF.
 
         Captures each rendered frame from the figure's RGBA buffer and writes the
@@ -151,6 +152,8 @@ class TrajectoryPlanner:
 
         env = rtb.backends.PyPlot.PyPlot()
         env.launch()
+        env.fig.set_dpi(dpi)
+        env.fig.set_size_inches(width / dpi, height / dpi, forward=True)
         env.add(self.robot)
         draw_axes(env.ax)
 
@@ -197,6 +200,10 @@ if __name__ == "__main__":
     parser.add_argument('--azim', type=float, default=300.0,
                         help="Camera azimuth for the saved video (degrees), matching the "
                              "MuJoCo recording")
+    parser.add_argument('--width', type=int, default=1280,
+                        help="Pixel width for the saved kinematic GIF")
+    parser.add_argument('--height', type=int, default=720,
+                        help="Pixel height for the saved kinematic GIF")
     args = parser.parse_args()
 
     # You can pass the number of steps and use_gripper when creating the planner
@@ -205,7 +212,8 @@ if __name__ == "__main__":
 
     if args.video:
         planner.save_trajectory_video(smooth_trajectory, filename=args.video,
-                                      elev=args.elev, azim=args.azim)
+                                      elev=args.elev, azim=args.azim,
+                                      width=args.width, height=args.height)
     else:
         planner.plot_trajectory(smooth_trajectory)
         planner.animate_trajectory(smooth_trajectory)

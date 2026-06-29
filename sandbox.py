@@ -89,7 +89,7 @@ class MujocoSimulator:
     # Default free-camera pose, matching the scene's <global azimuth/elevation> and
     # <statistic center>. Shared with the planner so both videos use one viewpoint.
     DEFAULT_CAMERA = dict(azimuth=300.0, elevation=-20.0, distance=2.5,
-                          lookat=(0.4, 0.0, 0.4))
+                          lookat=(0.2, 0.0, 0.4))
 
     def record_video(self, trajectory, filename='mujoco_sim.mp4', fps=60,
                      width=1280, height=720, settle_steps=0,
