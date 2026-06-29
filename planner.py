@@ -127,7 +127,7 @@ class TrajectoryPlanner:
         print("Animation complete. Close the plot window to exit.")
 
     def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif',
-                              dt=0.05, max_frames=200, elev=20.0, azim=120.0,
+                              dt=0.05, max_frames=200, elev=20.0, azim=300.0,
                               xlim=(-0.8, 1.0), ylim=(-1.0, 0.8), zlim=(0.0, 1.4)):
         """Animate the kinematic path with the PyPlot backend and save it to a GIF.
 
@@ -194,7 +194,7 @@ if __name__ == "__main__":
                              "instead of opening interactive plots")
     parser.add_argument('--elev', type=float, default=20.0,
                         help="Camera elevation for the saved video (degrees)")
-    parser.add_argument('--azim', type=float, default=120.0,
+    parser.add_argument('--azim', type=float, default=300.0,
                         help="Camera azimuth for the saved video (degrees), matching the "
                              "MuJoCo recording")
     args = parser.parse_args()

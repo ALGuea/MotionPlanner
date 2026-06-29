@@ -69,8 +69,8 @@ format (`.gif`, or `.mp4` with the ffmpeg plugin). On headless machines set
 `MUJOCO_GL=egl` (or `osmesa`) so the offscreen renderer can create a GL context.
 
 **Matching camera.** Both videos default to the same viewpoint so they line up
-side-by-side as demos: MuJoCo uses `azimuth=120, elevation=-20` and the kinematic
-GIF mirrors it with `azim=120, elev=20`. Override per-script with
+side-by-side as demos: MuJoCo uses `azimuth=300, elevation=-20` and the kinematic
+GIF mirrors it with `azim=300, elev=20`. Override per-script with
 `--azimuth/--elevation/--distance` (sandbox) or `--azim/--elev` (planner).
 
 **Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
