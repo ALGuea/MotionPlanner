@@ -126,18 +126,46 @@ class TrajectoryPlanner:
 
         print("Animation complete. Close the plot window to exit.")
 
-    def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif', dt=0.05):
-        """Render the kinematic path with the roboticstoolbox PyPlot backend and save it.
+    def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif',
+                              dt=0.05, max_frames=200):
+        """Animate the kinematic path with the PyPlot backend and save it to a GIF.
 
-        The robot is animated through the joint trajectory and each frame is written
-        to `filename`. A `.gif` extension is the most reliable (uses matplotlib's
-        Pillow writer); other extensions need a matching matplotlib writer (e.g.
-        ffmpeg for `.mp4`). Runs without a display if matplotlib uses the Agg backend.
+        Captures each rendered frame from the figure's RGBA buffer and writes the
+        animation with Pillow. We do the capture/save ourselves rather than using
+        roboticstoolbox's built-in ``movie=`` argument, which calls
+        ``canvas.tostring_rgb()`` — a method removed in matplotlib >= 3.10.
+
+        The trajectory is subsampled to at most ``max_frames`` configurations to keep
+        the GIF a reasonable size and the render time short.
         """
-        # robot.plot expects an (N, 6) array of joint configurations.
-        q = np.array([np.asarray(qi)[:6] for qi in smooth_trajectory])
-        self.robot.plot(q, dt=dt, movie=filename)
-        print(f"Saved kinematic path video to {filename}")
+        from PIL import Image
+
+        # Subsample so a long, dense trajectory doesn't produce a huge GIF.
+        stride = max(1, len(smooth_trajectory) // max_frames)
+        configs = smooth_trajectory[::stride]
+
+        env = rtb.backends.PyPlot.PyPlot()
+        env.launch()
+        env.add(self.robot)
+        draw_axes(env.ax)
+
+        frames = []
+        for qi in configs:
+            self.robot.q = np.asarray(qi)[:6]  # animate using the first 6 joints
+            env.step(dt)
+            env.fig.canvas.draw()
+            buf = np.asarray(env.fig.canvas.buffer_rgba())
+            frames.append(Image.fromarray(buf[..., :3].copy()))  # drop alpha
+
+        frames[0].save(filename, save_all=True, append_images=frames[1:],
+                       duration=int(dt * 1000), loop=0)
+        print(f"Saved kinematic path video to {filename} ({len(frames)} frames)")
+
+        # Tk can raise while tearing down the window; the GIF is already saved.
+        try:
+            env.close()
+        except Exception:
+            pass
 
 if __name__ == "__main__":
     import argparse
