@@ -97,7 +97,8 @@ class MujocoSimulator:
 
 def main():
     # Initialize planner and generate trajectory
-    planner = TrajectoryPlanner(steps=300, use_gripper=True)
+    # The UR10e scene has 6 actuators and no gripper, so keep the trajectory 6-DOF.
+    planner = TrajectoryPlanner(steps=300, use_gripper=False)
     q_trajectory = planner.generate_smooth_trajectory()
 
 
