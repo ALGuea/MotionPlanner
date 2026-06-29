@@ -75,9 +75,10 @@ GIF mirrors it with `azim=300, elev=20`. Override per-script with
 `--azim/--elev/--width/--height` (planner).
 
 **Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
-saves per-joint tracking plots in radians. Each subplot overlays the *kinematic
-trajectory* sent to the actuator with the *MuJoCo sensed joint position* from the
-dynamic simulation, making it clear which joints lag or overshoot the planned path.
+saves per-joint tracking plots with radians on the left axis and degrees on the
+right axis. Each subplot overlays the *kinematic trajectory* sent to the actuator
+with the *MuJoCo sensed joint position* from the dynamic simulation, and reports
+that joint's MSE in both `rad^2` and `deg^2`.
 
 ## Dependencies
 
