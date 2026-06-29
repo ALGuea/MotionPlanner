@@ -127,7 +127,8 @@ class TrajectoryPlanner:
         print("Animation complete. Close the plot window to exit.")
 
     def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif',
-                              dt=0.05, max_frames=200, elev=20.0, azim=120.0):
+                              dt=0.05, max_frames=200, elev=20.0, azim=120.0,
+                              xlim=(-0.8, 1.0), ylim=(-1.0, 0.8), zlim=(0.0, 1.4)):
         """Animate the kinematic path with the PyPlot backend and save it to a GIF.
 
         Captures each rendered frame from the figure's RGBA buffer and writes the
@@ -138,7 +139,9 @@ class TrajectoryPlanner:
         The trajectory is subsampled to at most ``max_frames`` configurations to keep
         the GIF a reasonable size and the render time short. ``elev``/``azim`` set the
         matplotlib 3D viewpoint to match the MuJoCo recording's camera (its azimuth /
-        -elevation) so the two demo videos line up.
+        -elevation) so the two demo videos line up. ``xlim``/``ylim``/``zlim`` fix the
+        axes: the PyPlot backend otherwise autoscales to the arm each step, which zooms
+        erratically (and degenerately at the near-vertical start pose).
         """
         from PIL import Image
 
@@ -150,13 +153,22 @@ class TrajectoryPlanner:
         env.launch()
         env.add(self.robot)
         draw_axes(env.ax)
-        env.ax.view_init(elev=elev, azim=azim)  # match the MuJoCo camera viewpoint
+
+        def set_view():
+            # Reassert after env.step(), which re-autoscales and resets the view.
+            ax = env.ax
+            ax.set_xlim(*xlim)
+            ax.set_ylim(*ylim)
+            ax.set_zlim(*zlim)
+            # Box aspect proportional to the ranges gives equal unit scaling.
+            ax.set_box_aspect((xlim[1] - xlim[0], ylim[1] - ylim[0], zlim[1] - zlim[0]))
+            ax.view_init(elev=elev, azim=azim)
 
         frames = []
         for qi in configs:
             self.robot.q = np.asarray(qi)[:6]  # animate using the first 6 joints
             env.step(dt)
-            env.ax.view_init(elev=elev, azim=azim)  # hold the viewpoint each frame
+            set_view()
             env.fig.canvas.draw()
             buf = np.asarray(env.fig.canvas.buffer_rgba())
             frames.append(Image.fromarray(buf[..., :3].copy()))  # drop alpha
