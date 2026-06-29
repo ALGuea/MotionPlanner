@@ -101,6 +101,11 @@ class MujocoSimulator:
         """
         import imageio
 
+        # The scene's default offscreen framebuffer may be smaller than the
+        # requested resolution; enlarge it so the Renderer can allocate.
+        self.model.vis.global_.offwidth = max(self.model.vis.global_.offwidth, width)
+        self.model.vis.global_.offheight = max(self.model.vis.global_.offheight, height)
+
         renderer = mujoco.Renderer(self.model, height=height, width=width)
         iterator = TrajectoryIterator(trajectory)
 
