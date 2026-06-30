@@ -7,9 +7,9 @@ separates **planning** (kinematics/IK, no physics) from **simulation/visualizati
 ## Flow
 
 ```
-planner.py                          sandbox.py
-TrajectoryPlanner  ── joint path ──▶ MujocoSimulator
-(roboticstoolbox, IK)               (MuJoCo physics + viewer)
+planner.py                          sandbox.py                      visuals.py
+TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── data/media ──▶ visual outputs
+(roboticstoolbox, IK)               (MuJoCo physics + viewer)       (rendering/plots)
 ```
 
 ## Components
@@ -27,8 +27,7 @@ Generates a smooth joint-space trajectory using
 4. Interpolates between waypoints with quintic joint trajectories (`jtraj`,
    `steps` points each) for smooth motion.
 5. Optionally appends a 7th "gripper" channel (`use_gripper`).
-6. Helpers to plot the EE path in 3D (matplotlib), animate it in the toolbox's
-   PyPlot backend, and save the animation to a video (`save_trajectory_video`).
+6. Helpers to plot the EE path in 3D and animate it in the toolbox's PyPlot backend.
 
 ### `sandbox.py` — `MujocoSimulator`
 Plays the trajectory back in MuJoCo physics using the `mujoco_menagerie` UR10e
@@ -41,8 +40,11 @@ scene:
   tracking lag without editing the external `mujoco_menagerie` model files.
 - `TrajectoryIterator` walks the trajectory and holds the last pose once it runs out.
 - Collects per-step data (time, `qpos`, `qvel`) for later analysis.
-- `record_video` runs headless, renders frames with an offscreen `mujoco.Renderer`,
-  and writes them to a video file — no interactive viewer required.
+- `record_video` runs headless and delegates visual outputs to `visuals.py`.
+
+### `visuals.py`
+Creates the project visuals: kinematic GIFs, MuJoCo recordings, tracking plots,
+and actuator-force plots.
 
 ## Running
 
@@ -67,30 +69,13 @@ MUJOCO_GL=egl python sandbox.py --record
 MUJOCO_GL=egl python sandbox.py --record --error-plot --force-plot --settle-steps 300
 ```
 
-Both `--video` and `--record` take an optional filename; the extension picks the
-format (`.gif`, or `.mp4` with the ffmpeg plugin). On headless machines set
+Both `--video` and `--record` take an optional filename. On headless machines set
 `MUJOCO_GL=egl` (or `osmesa`) so the offscreen renderer can create a GL context.
-
-**Matching camera.** Both videos default to the same viewpoint so they line up
-side-by-side as demos: MuJoCo uses `azimuth=300, elevation=-20` and the kinematic
-GIF mirrors it with `azim=300, elev=20`. Override per-script with
-`--azimuth/--elevation/--distance` (sandbox) or
-`--azim/--elev/--width/--height` (planner).
-
-**Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
-saves per-joint tracking plots in radians. Each subplot overlays the *kinematic
-trajectory* sent to the actuator with the *MuJoCo sensed joint position* from the
-dynamic simulation, and reports a compact normalized tracking error percentage
-plus that joint's peak actuator torque.
 
 **Actuator tuning.** The MuJoCo recorder/viewer defaults to tuned position-servo
 gains: `--actuator-kp-scale 10`, `--actuator-kv-scale 0.5`, and
 `--actuator-force-scale 1`. Pass `--actuator-kp-scale 1 --actuator-kv-scale 1`
 to compare against the untuned menagerie defaults.
-
-**Actuator forces.** `--force-plot [FILE]` (default `joint_forces.png`) saves
-per-joint torque plots from MuJoCo `data.actuator_force`, with dashed lines for
-the configured actuator force limits and a secondary axis showing limit usage.
 
 ## Dependencies
 

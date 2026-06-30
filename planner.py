@@ -3,14 +3,7 @@ from spatialmath import SE3
 import numpy as np
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
-
-def draw_axes(ax, length=0.3):
-    # Draw x-axis (red)
-    ax.plot([0, length], [0, 0], [0, 0], 'r', linewidth=2)
-    # Draw y-axis (green)
-    ax.plot([0, 0], [0, length], [0, 0], 'g', linewidth=2)
-    # Draw z-axis (blue)
-    ax.plot([0, 0], [0, 0], [0, length], 'b', linewidth=2)
+from visuals import DEFAULT_KINEMATIC_CAMERA, draw_axes, save_kinematic_path_gif
 
 class TrajectoryPlanner:
     def __init__(self, steps=200, use_gripper=False):
@@ -128,63 +121,10 @@ class TrajectoryPlanner:
 
     def save_trajectory_video(self, smooth_trajectory, filename='kinematic_path.gif',
                               dt=0.05, max_frames=200, elev=20.0, azim=300.0,
-                              xlim=(-0.8, 1.0), ylim=(-1.0, 0.8), zlim=(0.0, 1.4),
-                              width=1280, height=720, dpi=100):
-        """Animate the kinematic path with the PyPlot backend and save it to a GIF.
-
-        Captures each rendered frame from the figure's RGBA buffer and writes the
-        animation with Pillow. We do the capture/save ourselves rather than using
-        roboticstoolbox's built-in ``movie=`` argument, which calls
-        ``canvas.tostring_rgb()`` — a method removed in matplotlib >= 3.10.
-
-        The trajectory is subsampled to at most ``max_frames`` configurations to keep
-        the GIF a reasonable size and the render time short. ``elev``/``azim`` set the
-        matplotlib 3D viewpoint to match the MuJoCo recording's camera (its azimuth /
-        -elevation) so the two demo videos line up. ``xlim``/``ylim``/``zlim`` fix the
-        axes: the PyPlot backend otherwise autoscales to the arm each step, which zooms
-        erratically (and degenerately at the near-vertical start pose).
-        """
-        from PIL import Image
-
-        # Subsample so a long, dense trajectory doesn't produce a huge GIF.
-        stride = max(1, len(smooth_trajectory) // max_frames)
-        configs = smooth_trajectory[::stride]
-
-        env = rtb.backends.PyPlot.PyPlot()
-        env.launch()
-        env.fig.set_dpi(dpi)
-        env.fig.set_size_inches(width / dpi, height / dpi, forward=True)
-        env.add(self.robot)
-        draw_axes(env.ax)
-
-        def set_view():
-            # Reassert after env.step(), which re-autoscales and resets the view.
-            ax = env.ax
-            ax.set_xlim(*xlim)
-            ax.set_ylim(*ylim)
-            ax.set_zlim(*zlim)
-            # Box aspect proportional to the ranges gives equal unit scaling.
-            ax.set_box_aspect((xlim[1] - xlim[0], ylim[1] - ylim[0], zlim[1] - zlim[0]))
-            ax.view_init(elev=elev, azim=azim)
-
-        frames = []
-        for qi in configs:
-            self.robot.q = np.asarray(qi)[:6]  # animate using the first 6 joints
-            env.step(dt)
-            set_view()
-            env.fig.canvas.draw()
-            buf = np.asarray(env.fig.canvas.buffer_rgba())
-            frames.append(Image.fromarray(buf[..., :3].copy()))  # drop alpha
-
-        frames[0].save(filename, save_all=True, append_images=frames[1:],
-                       duration=int(dt * 1000), loop=0)
-        print(f"Saved kinematic path video to {filename} ({len(frames)} frames)")
-
-        # Tk can raise while tearing down the window; the GIF is already saved.
-        try:
-            env.close()
-        except Exception:
-            pass
+                              width=1280, height=720):
+        camera = dict(elev=elev, azim=azim, width=width, height=height)
+        save_kinematic_path_gif(self.robot, smooth_trajectory, filename=filename,
+                                dt=dt, max_frames=max_frames, camera=camera)
 
 if __name__ == "__main__":
     import argparse
@@ -195,14 +135,14 @@ if __name__ == "__main__":
     parser.add_argument('--video', metavar='FILE', nargs='?', const='kinematic_path.gif',
                         help="Save the kinematic animation to FILE (default kinematic_path.gif) "
                              "instead of opening interactive plots")
-    parser.add_argument('--elev', type=float, default=20.0,
+    parser.add_argument('--elev', type=float, default=DEFAULT_KINEMATIC_CAMERA['elev'],
                         help="Camera elevation for the saved video (degrees)")
-    parser.add_argument('--azim', type=float, default=300.0,
+    parser.add_argument('--azim', type=float, default=DEFAULT_KINEMATIC_CAMERA['azim'],
                         help="Camera azimuth for the saved video (degrees), matching the "
                              "MuJoCo recording")
-    parser.add_argument('--width', type=int, default=1280,
+    parser.add_argument('--width', type=int, default=DEFAULT_KINEMATIC_CAMERA['width'],
                         help="Pixel width for the saved kinematic GIF")
-    parser.add_argument('--height', type=int, default=720,
+    parser.add_argument('--height', type=int, default=DEFAULT_KINEMATIC_CAMERA['height'],
                         help="Pixel height for the saved kinematic GIF")
     args = parser.parse_args()
 

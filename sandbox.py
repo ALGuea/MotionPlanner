@@ -3,6 +3,12 @@ import mujoco.viewer
 import numpy as np
 import time
 from planner import TrajectoryPlanner
+from visuals import (
+    DEFAULT_MUJOCO_CAMERA,
+    MujocoVideoRecorder,
+    save_force_plot,
+    save_tracking_plot,
+)
 
 class TrajectoryIterator:
     def __init__(self, trajectory):
@@ -108,10 +114,7 @@ class MujocoSimulator:
 
         return True
 
-    # Default free-camera pose, matching the scene's <global azimuth/elevation> and
-    # <statistic center>. Shared with the planner so both videos use one viewpoint.
-    DEFAULT_CAMERA = dict(azimuth=300.0, elevation=-20.0, distance=2.5,
-                          lookat=(0.2, 0.0, 0.4))
+    DEFAULT_CAMERA = DEFAULT_MUJOCO_CAMERA
 
     def record_video(self, trajectory, filename='mujoco_sim.mp4', fps=60,
                      width=1280, height=720, settle_steps=0,
@@ -135,15 +138,8 @@ class MujocoSimulator:
         kinematic trajectory is plotted against the sensed dynamic joint position.
         Returns the tracking log as a dict of arrays.
         """
-        import imageio
-
-        # The scene's default offscreen framebuffer may be smaller than the
-        # requested resolution; enlarge it so the Renderer can allocate.
-        self.model.vis.global_.offwidth = max(self.model.vis.global_.offwidth, width)
-        self.model.vis.global_.offheight = max(self.model.vis.global_.offheight, height)
-
-        renderer = mujoco.Renderer(self.model, height=height, width=width)
-        cam = self._make_camera(camera)
+        recorder = MujocoVideoRecorder(self.model, fps=fps, width=width,
+                                       height=height, camera=camera)
         iterator = TrajectoryIterator(trajectory)
 
         # qpos addresses of the actuated joints, so the achieved angles line up with
@@ -151,11 +147,8 @@ class MujocoSimulator:
         actuated_joints = self.model.actuator_trnid[:, 0]
         qpos_adr = self.model.jnt_qposadr[actuated_joints]
 
-        timestep = self.model.opt.timestep
-        render_every = max(1, round((1.0 / fps) / timestep))
         total_steps = len(trajectory) + settle_steps
 
-        frames = []
         times, commands, achieved_positions, actuator_forces, mse = [], [], [], [], []
         for step in range(total_steps):
             command = np.asarray(iterator.next(), dtype=float)
@@ -170,13 +163,9 @@ class MujocoSimulator:
             actuator_forces.append(self.data.actuator_force.copy())
             mse.append(float(np.mean((achieved - command) ** 2)))
 
-            if step % render_every == 0:
-                renderer.update_scene(self.data, camera=cam)
-                frames.append(renderer.render())
+            recorder.capture(self.data, step)
 
-        renderer.close()
-        imageio.mimsave(filename, frames, fps=fps)
-        print(f"Saved MuJoCo simulation video to {filename} ({len(frames)} frames)")
+        recorder.save(filename, fps=fps)
 
         joint_names = [
             mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_JOINT, int(joint_id))
@@ -205,123 +194,10 @@ class MujocoSimulator:
             'joint_names': joint_names,
         }
         if error_plot:
-            self._save_error_plot(error_log, error_plot)
+            save_tracking_plot(error_log, error_plot)
         if force_plot:
-            self._save_force_plot(error_log, force_plot)
+            save_force_plot(error_log, force_plot)
         return error_log
-
-    def _make_camera(self, camera):
-        """Build an MjvCamera from a params dict (falling back to DEFAULT_CAMERA)."""
-        params = dict(self.DEFAULT_CAMERA)
-        if camera:
-            params.update(camera)
-        cam = mujoco.MjvCamera()
-        cam.azimuth = params['azimuth']
-        cam.elevation = params['elevation']
-        cam.distance = params['distance']
-        cam.lookat[:] = params['lookat']
-        return cam
-
-    def _save_error_plot(self, error_log, filename):
-        """Save per-joint command vs sensed-position tracking plots."""
-        import matplotlib
-        matplotlib.use('Agg')  # headless-safe; just writes the file
-        import matplotlib.pyplot as plt
-
-        times = error_log['time']
-        commands = error_log['command']
-        achieved = error_log['achieved']
-        forces = error_log['actuator_force']
-        joint_error_percent = error_log['joint_error_percent']
-        joint_names = error_log['joint_names']
-
-        joint_count = commands.shape[1]
-        rows = int(np.ceil(joint_count / 2))
-        fig, axes = plt.subplots(rows, 2, figsize=(12, 2.8 * rows), sharex=True)
-        axes = np.asarray(axes).reshape(-1)
-
-        for i in range(joint_count):
-            ax = axes[i]
-            ax.plot(times, commands[:, i], color='tab:blue', linewidth=1.4,
-                    label='Kinematic trajectory')
-            ax.plot(times, achieved[:, i], color='tab:orange', linewidth=1.2,
-                    linestyle='--', label='MuJoCo sensed position')
-            peak_force = float(np.max(np.abs(forces[:, i])))
-            ax.set_title(
-                f'{joint_names[i] or f"Joint {i + 1}"} '
-                f'(error: {joint_error_percent[i]:.1f}%, peak: {peak_force:.1f} Nm)'
-            )
-            ax.set_ylabel('Position (rad)')
-            ax.ticklabel_format(useOffset=False)
-            ax.grid(True, alpha=0.3)
-
-        for ax in axes[joint_count:]:
-            ax.set_visible(False)
-
-        for ax in axes[-2:]:
-            if ax.get_visible():
-                ax.set_xlabel('Time (s)')
-
-        handles, labels = axes[0].get_legend_handles_labels()
-        fig.suptitle('Joint tracking: kinematic trajectory vs MuJoCo physics', y=0.985)
-        fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.955),
-                   ncol=2)
-        fig.tight_layout(rect=(0, 0, 1, 0.91))
-        fig.savefig(filename, dpi=120)
-        plt.close(fig)
-        print(f"Saved joint tracking plot to {filename}")
-
-    def _save_force_plot(self, error_log, filename):
-        """Save per-joint actuator force plots from MuJoCo sensor data."""
-        import matplotlib
-        matplotlib.use('Agg')
-        import matplotlib.pyplot as plt
-
-        times = error_log['time']
-        forces = error_log['actuator_force']
-        force_limits = error_log['actuator_forcerange'][:, 1]
-        joint_names = error_log['joint_names']
-
-        joint_count = forces.shape[1]
-        rows = int(np.ceil(joint_count / 2))
-        fig, axes = plt.subplots(rows, 2, figsize=(12, 2.8 * rows), sharex=True)
-        axes = np.asarray(axes).reshape(-1)
-
-        for i in range(joint_count):
-            ax = axes[i]
-            abs_peak = float(np.max(np.abs(forces[:, i])))
-            utilization = abs_peak / force_limits[i] * 100.0
-            ax.plot(times, forces[:, i], color='tab:purple', linewidth=1.3)
-            ax.axhline(force_limits[i], color='tab:red', linestyle='--', linewidth=0.9)
-            ax.axhline(-force_limits[i], color='tab:red', linestyle='--', linewidth=0.9)
-            ax.set_title(
-                f'{joint_names[i] or f"Joint {i + 1}"} '
-                f'(peak: {abs_peak:.1f} Nm, {utilization:.0f}% limit)'
-            )
-            ax.set_ylabel('Torque (Nm)')
-            ax.grid(True, alpha=0.3)
-
-            utilization_axis = ax.secondary_yaxis(
-                'right',
-                functions=(
-                    lambda torque, limit=force_limits[i]: torque / limit * 100.0,
-                    lambda percent, limit=force_limits[i]: percent / 100.0 * limit,
-                ),
-            )
-            utilization_axis.set_ylabel('Limit (%)')
-
-        for ax in axes[joint_count:]:
-            ax.set_visible(False)
-
-        for ax in axes[-2:]:
-            if ax.get_visible():
-                ax.set_xlabel('Time (s)')
-
-        fig.suptitle('Actuator force during MuJoCo tracking', y=0.985)
-        fig.tight_layout(rect=(0, 0, 1, 0.94))
-        fig.savefig(filename, dpi=120)
-        plt.close(fig)
-        print(f"Saved actuator force plot to {filename}")
 
     def _collect_data(self, current_time):
         return {
