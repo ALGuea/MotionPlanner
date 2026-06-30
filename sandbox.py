@@ -20,7 +20,7 @@ class TrajectoryIterator:
         return control_signal
 
 class MujocoSimulator:
-    DEFAULT_ACTUATOR_TUNING = dict(kp_scale=20.0, kv_scale=0.5, force_scale=1.0)
+    DEFAULT_ACTUATOR_TUNING = dict(kp_scale=10.0, kv_scale=0.5, force_scale=1.0)
 
     def __init__(self, model_path, actuator_tuning=None):
         self.model = mujoco.MjModel.from_xml_path(model_path)
@@ -115,7 +115,7 @@ class MujocoSimulator:
 
     def record_video(self, trajectory, filename='mujoco_sim.mp4', fps=60,
                      width=1280, height=720, settle_steps=0,
-                     camera=None, error_plot=None):
+                     camera=None, error_plot=None, force_plot=None):
         """Run the trajectory headless, render offscreen, and write a video file.
 
         Steps the physics while rendering frames with an offscreen mujoco.Renderer
@@ -156,7 +156,7 @@ class MujocoSimulator:
         total_steps = len(trajectory) + settle_steps
 
         frames = []
-        times, commands, achieved_positions, mse = [], [], [], []
+        times, commands, achieved_positions, actuator_forces, mse = [], [], [], [], []
         for step in range(total_steps):
             command = np.asarray(iterator.next(), dtype=float)
             self.data.ctrl[:] = command
@@ -167,6 +167,7 @@ class MujocoSimulator:
             times.append(self.data.time)
             commands.append(command.copy())
             achieved_positions.append(achieved)
+            actuator_forces.append(self.data.actuator_force.copy())
             mse.append(float(np.mean((achieved - command) ** 2)))
 
             if step % render_every == 0:
@@ -196,6 +197,8 @@ class MujocoSimulator:
             'time': np.array(times),
             'command': command_array,
             'achieved': achieved_array,
+            'actuator_force': np.array(actuator_forces),
+            'actuator_forcerange': self.model.actuator_forcerange.copy(),
             'mse': np.array(mse),
             'joint_mse': joint_mse,
             'joint_error_percent': joint_error_percent,
@@ -203,6 +206,8 @@ class MujocoSimulator:
         }
         if error_plot:
             self._save_error_plot(error_log, error_plot)
+        if force_plot:
+            self._save_force_plot(error_log, force_plot)
         return error_log
 
     def _make_camera(self, camera):
@@ -226,6 +231,7 @@ class MujocoSimulator:
         times = error_log['time']
         commands = error_log['command']
         achieved = error_log['achieved']
+        forces = error_log['actuator_force']
         joint_error_percent = error_log['joint_error_percent']
         joint_names = error_log['joint_names']
 
@@ -240,19 +246,14 @@ class MujocoSimulator:
                     label='Kinematic trajectory')
             ax.plot(times, achieved[:, i], color='tab:orange', linewidth=1.2,
                     linestyle='--', label='MuJoCo sensed position')
+            peak_force = float(np.max(np.abs(forces[:, i])))
             ax.set_title(
                 f'{joint_names[i] or f"Joint {i + 1}"} '
-                f'(error: {joint_error_percent[i]:.1f}%)'
+                f'(error: {joint_error_percent[i]:.1f}%, peak: {peak_force:.1f} Nm)'
             )
             ax.set_ylabel('Position (rad)')
             ax.ticklabel_format(useOffset=False)
             ax.grid(True, alpha=0.3)
-            deg_axis = ax.secondary_yaxis(
-                'right',
-                functions=(np.rad2deg, np.deg2rad),
-            )
-            deg_axis.set_ylabel('Position (deg)')
-            deg_axis.ticklabel_format(useOffset=False)
 
         for ax in axes[joint_count:]:
             ax.set_visible(False)
@@ -269,6 +270,58 @@ class MujocoSimulator:
         fig.savefig(filename, dpi=120)
         plt.close(fig)
         print(f"Saved joint tracking plot to {filename}")
+
+    def _save_force_plot(self, error_log, filename):
+        """Save per-joint actuator force plots from MuJoCo sensor data."""
+        import matplotlib
+        matplotlib.use('Agg')
+        import matplotlib.pyplot as plt
+
+        times = error_log['time']
+        forces = error_log['actuator_force']
+        force_limits = error_log['actuator_forcerange'][:, 1]
+        joint_names = error_log['joint_names']
+
+        joint_count = forces.shape[1]
+        rows = int(np.ceil(joint_count / 2))
+        fig, axes = plt.subplots(rows, 2, figsize=(12, 2.8 * rows), sharex=True)
+        axes = np.asarray(axes).reshape(-1)
+
+        for i in range(joint_count):
+            ax = axes[i]
+            abs_peak = float(np.max(np.abs(forces[:, i])))
+            utilization = abs_peak / force_limits[i] * 100.0
+            ax.plot(times, forces[:, i], color='tab:purple', linewidth=1.3)
+            ax.axhline(force_limits[i], color='tab:red', linestyle='--', linewidth=0.9)
+            ax.axhline(-force_limits[i], color='tab:red', linestyle='--', linewidth=0.9)
+            ax.set_title(
+                f'{joint_names[i] or f"Joint {i + 1}"} '
+                f'(peak: {abs_peak:.1f} Nm, {utilization:.0f}% limit)'
+            )
+            ax.set_ylabel('Torque (Nm)')
+            ax.grid(True, alpha=0.3)
+
+            utilization_axis = ax.secondary_yaxis(
+                'right',
+                functions=(
+                    lambda torque, limit=force_limits[i]: torque / limit * 100.0,
+                    lambda percent, limit=force_limits[i]: percent / 100.0 * limit,
+                ),
+            )
+            utilization_axis.set_ylabel('Limit (%)')
+
+        for ax in axes[joint_count:]:
+            ax.set_visible(False)
+
+        for ax in axes[-2:]:
+            if ax.get_visible():
+                ax.set_xlabel('Time (s)')
+
+        fig.suptitle('Actuator force during MuJoCo tracking', y=0.985)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
+        fig.savefig(filename, dpi=120)
+        plt.close(fig)
+        print(f"Saved actuator force plot to {filename}")
 
     def _collect_data(self, current_time):
         return {
@@ -296,6 +349,9 @@ def main():
     parser.add_argument('--error-plot', metavar='FILE', nargs='?', const='tracking_error.png',
                         help="Save per-joint kinematic vs MuJoCo tracking plots "
                              "(default tracking_error.png); only applies with --record")
+    parser.add_argument('--force-plot', metavar='FILE', nargs='?', const='joint_forces.png',
+                        help="Save per-joint actuator torque plots "
+                             "(default joint_forces.png); only applies with --record")
     parser.add_argument('--azimuth', type=float, default=MujocoSimulator.DEFAULT_CAMERA['azimuth'],
                         help="Camera azimuth (degrees)")
     parser.add_argument('--elevation', type=float, default=MujocoSimulator.DEFAULT_CAMERA['elevation'],
@@ -331,7 +387,8 @@ def main():
                       distance=args.distance)
         simulator.record_video(q_trajectory, filename=args.record,
                                settle_steps=args.settle_steps,
-                               camera=camera, error_plot=args.error_plot)
+                               camera=camera, error_plot=args.error_plot,
+                               force_plot=args.force_plot)
     else:
         print("Running simulation with viewer...")
         simulator.run_simulation(q_trajectory, use_viewer=True)

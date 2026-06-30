@@ -37,7 +37,7 @@ scene:
 - Loads the model, steps through the trajectory feeding each joint vector into
   `data.ctrl` (the actuators), and renders it in the interactive viewer.
 - Applies runtime actuator tuning to the UR10e position servos. The default
-  scales are `kp_scale=20`, `kv_scale=0.5`, and `force_scale=1`, which reduce
+  scales are `kp_scale=10`, `kv_scale=0.5`, and `force_scale=1`, which reduce
   tracking lag without editing the external `mujoco_menagerie` model files.
 - `TrajectoryIterator` walks the trajectory and holds the last pose once it runs out.
 - Collects per-step data (time, `qpos`, `qvel`) for later analysis.
@@ -64,7 +64,7 @@ python planner.py --video
 MUJOCO_GL=egl python sandbox.py --record
 
 # Physics sim + tracking-error graph, settling free objects on camera
-MUJOCO_GL=egl python sandbox.py --record --error-plot --settle-steps 300
+MUJOCO_GL=egl python sandbox.py --record --error-plot --force-plot --settle-steps 300
 ```
 
 Both `--video` and `--record` take an optional filename; the extension picks the
@@ -78,15 +78,19 @@ GIF mirrors it with `azim=300, elev=20`. Override per-script with
 `--azim/--elev/--width/--height` (planner).
 
 **Tracking-error graph.** `--error-plot [FILE]` (default `tracking_error.png`)
-saves per-joint tracking plots with radians on the left axis and degrees on the
-right axis. Each subplot overlays the *kinematic trajectory* sent to the actuator
-with the *MuJoCo sensed joint position* from the dynamic simulation, and reports
-a compact normalized tracking error percentage for that joint.
+saves per-joint tracking plots in radians. Each subplot overlays the *kinematic
+trajectory* sent to the actuator with the *MuJoCo sensed joint position* from the
+dynamic simulation, and reports a compact normalized tracking error percentage
+plus that joint's peak actuator torque.
 
 **Actuator tuning.** The MuJoCo recorder/viewer defaults to tuned position-servo
-gains: `--actuator-kp-scale 20`, `--actuator-kv-scale 0.5`, and
+gains: `--actuator-kp-scale 10`, `--actuator-kv-scale 0.5`, and
 `--actuator-force-scale 1`. Pass `--actuator-kp-scale 1 --actuator-kv-scale 1`
 to compare against the untuned menagerie defaults.
+
+**Actuator forces.** `--force-plot [FILE]` (default `joint_forces.png`) saves
+per-joint torque plots from MuJoCo `data.actuator_force`, with dashed lines for
+the configured actuator force limits and a secondary axis showing limit usage.
 
 ## Dependencies
 
