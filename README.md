@@ -36,6 +36,9 @@ scene:
 
 - Loads the model, steps through the trajectory feeding each joint vector into
   `data.ctrl` (the actuators), and renders it in the interactive viewer.
+- Applies runtime actuator tuning to the UR10e position servos. The default
+  scales are `kp_scale=20`, `kv_scale=0.5`, and `force_scale=1`, which reduce
+  tracking lag without editing the external `mujoco_menagerie` model files.
 - `TrajectoryIterator` walks the trajectory and holds the last pose once it runs out.
 - Collects per-step data (time, `qpos`, `qvel`) for later analysis.
 - `record_video` runs headless, renders frames with an offscreen `mujoco.Renderer`,
@@ -79,6 +82,11 @@ saves per-joint tracking plots with radians on the left axis and degrees on the
 right axis. Each subplot overlays the *kinematic trajectory* sent to the actuator
 with the *MuJoCo sensed joint position* from the dynamic simulation, and reports
 a compact normalized tracking error percentage for that joint.
+
+**Actuator tuning.** The MuJoCo recorder/viewer defaults to tuned position-servo
+gains: `--actuator-kp-scale 20`, `--actuator-kv-scale 0.5`, and
+`--actuator-force-scale 1`. Pass `--actuator-kp-scale 1 --actuator-kv-scale 1`
+to compare against the untuned menagerie defaults.
 
 ## Dependencies
 

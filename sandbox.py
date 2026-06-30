@@ -20,12 +20,34 @@ class TrajectoryIterator:
         return control_signal
 
 class MujocoSimulator:
-    def __init__(self, model_path):
+    DEFAULT_ACTUATOR_TUNING = dict(kp_scale=20.0, kv_scale=0.5, force_scale=1.0)
+
+    def __init__(self, model_path, actuator_tuning=None):
         self.model = mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(self.model)
+        self.configure_actuators(actuator_tuning)
         mujoco.mj_resetData(self.model, self.data)
         mujoco.mj_resetDataKeyframe(self.model, self.data, 0)
 
+    def configure_actuators(self, actuator_tuning=None):
+        """Scale affine position-servo gains without editing the source MJCF."""
+        tuning = dict(self.DEFAULT_ACTUATOR_TUNING)
+        if actuator_tuning:
+            tuning.update(actuator_tuning)
+
+        kp_scale = tuning['kp_scale']
+        kv_scale = tuning['kv_scale']
+        force_scale = tuning['force_scale']
+
+        base_kp = self.model.actuator_gainprm[:, 0].copy()
+        base_kv = -self.model.actuator_biasprm[:, 2].copy()
+
+        self.model.actuator_gainprm[:, 0] = base_kp * kp_scale
+        self.model.actuator_biasprm[:, 1] = -base_kp * kp_scale
+        self.model.actuator_biasprm[:, 2] = -base_kv * kv_scale
+        self.model.actuator_forcerange[:] *= force_scale
+
+        self.actuator_tuning = tuning
 
     def set_initial_conditions(self):
         pass
@@ -280,6 +302,15 @@ def main():
                         help="Camera elevation (degrees)")
     parser.add_argument('--distance', type=float, default=MujocoSimulator.DEFAULT_CAMERA['distance'],
                         help="Camera distance from the lookat point")
+    parser.add_argument('--actuator-kp-scale', type=float,
+                        default=MujocoSimulator.DEFAULT_ACTUATOR_TUNING['kp_scale'],
+                        help="Scale factor for position actuator stiffness")
+    parser.add_argument('--actuator-kv-scale', type=float,
+                        default=MujocoSimulator.DEFAULT_ACTUATOR_TUNING['kv_scale'],
+                        help="Scale factor for position actuator velocity damping")
+    parser.add_argument('--actuator-force-scale', type=float,
+                        default=MujocoSimulator.DEFAULT_ACTUATOR_TUNING['force_scale'],
+                        help="Scale factor for actuator force limits")
     args = parser.parse_args()
 
     # Initialize planner and generate trajectory
@@ -288,7 +319,10 @@ def main():
     q_trajectory = planner.generate_smooth_trajectory()
 
     # Initialize MuJoCo simulation
-    simulator = MujocoSimulator(args.scene)
+    actuator_tuning = dict(kp_scale=args.actuator_kp_scale,
+                           kv_scale=args.actuator_kv_scale,
+                           force_scale=args.actuator_force_scale)
+    simulator = MujocoSimulator(args.scene, actuator_tuning=actuator_tuning)
     simulator.set_initial_conditions()
 
     if args.record:
