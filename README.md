@@ -22,7 +22,7 @@ actuators.
 <td><img src="kinematic_path.gif" width="100%"></td>
 <td>
 
-https://github.com/ALGuea/MotionPlanner/raw/main/mujoco_sim.mp4
+  https://github.com/user-attachments/assets/23626d07-8610-493f-b1c7-eea1e5cb9a55
 
 </td>
 </tr>
