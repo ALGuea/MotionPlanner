@@ -1,21 +1,26 @@
 # MotionPlanner
 
-A small motion-planning sandbox for the **Universal Robots UR10e** arm. It cleanly
-separates **planning** (kinematics/IK, no physics) from **simulation/visualization**
-(MuJoCo physics + viewer).
+A small **kinematic-plan to physics-tracking** pipeline for the Universal Robots
+UR10e arm. The repo exists to demonstrate one simple loop:
+
+1. Generate a joint-space trajectory from kinematic waypoints.
+2. Feed that planned trajectory into MuJoCo position actuators.
+3. Compare the ideal kinematic command against the physics-simulated joint motion.
+
+The visuals are supporting artifacts for inspecting that pipeline.
 
 ## Flow
 
 ```
-planner.py                          sandbox.py                      visuals.py
-TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── data/media ──▶ visual outputs
-(roboticstoolbox, IK)               (MuJoCo physics + viewer)       (rendering/plots)
+planner.py                          sandbox.py                         visuals.py
+TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── tracking data ──▶ visual outputs
+(kinematic plan)                    (MuJoCo physics tracking)          (rendering/plots)
 ```
 
 ## Components
 
 ### `planner.py` — `TrajectoryPlanner`
-Generates a smooth joint-space trajectory using
+Generates the kinematic trajectory using
 [Robotics Toolbox for Python](https://github.com/petercorke/robotics-toolbox-python)
 (`roboticstoolbox`) and `spatialmath`:
 
@@ -30,11 +35,11 @@ Generates a smooth joint-space trajectory using
 6. Helpers to plot the EE path in 3D and animate it in the toolbox's PyPlot backend.
 
 ### `sandbox.py` — `MujocoSimulator`
-Plays the trajectory back in MuJoCo physics using the `mujoco_menagerie` UR10e
-scene:
+Tracks the planned joint trajectory in MuJoCo physics using the
+`mujoco_menagerie` UR10e scene:
 
-- Loads the model, steps through the trajectory feeding each joint vector into
-  `data.ctrl` (the actuators), and renders it in the interactive viewer.
+- Loads the model and steps through the trajectory by feeding each planned joint
+  vector into `data.ctrl` (the position actuators).
 - Applies runtime actuator tuning to the UR10e position servos. The default
   scales are `kp_scale=10`, `kv_scale=0.5`, and `force_scale=1`, which reduce
   tracking lag without editing the external `mujoco_menagerie` model files.
@@ -43,8 +48,7 @@ scene:
 - `record_video` runs headless and delegates visual outputs to `visuals.py`.
 
 ### `visuals.py`
-Creates the project visuals: kinematic GIFs, MuJoCo recordings, tracking plots,
-and actuator-force plots.
+Creates the supporting visuals for the pipeline outputs.
 
 ## Running
 
