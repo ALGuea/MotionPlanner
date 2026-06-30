@@ -1,93 +1,103 @@
 # MotionPlanner
 
-A small **kinematic-plan to physics-tracking** pipeline for the Universal Robots
-UR10e arm. The repo exists to demonstrate one simple loop:
+Physics-based trajectory tracking in MuJoCo for the **Universal Robots UR10e** arm.
+A kinematic plan (inverse kinematics + quintic joint interpolation) is generated
+offline, then played back through the MuJoCo position servos so the **physics** has
+to actually follow it. The interesting part is not the motion — it's how faithfully
+the simulated dynamics track the commanded path and how much actuator effort that
+costs.
 
-1. Generate a joint-space trajectory from kinematic waypoints.
-2. Feed that planned trajectory into MuJoCo position actuators.
-3. Compare the ideal kinematic command against the physics-simulated joint motion.
+## Plan vs. physics
 
-The visuals are supporting artifacts for inspecting that pipeline.
+The left clip is the pure kinematic plan (`roboticstoolbox`, no dynamics). The right
+clip is the same joint path executed in MuJoCo physics under tuned position-servo
+actuators.
 
-## Flow
+<table>
+<tr>
+<td align="center"><b>Kinematic plan (IK)</b></td>
+<td align="center"><b>MuJoCo physics</b></td>
+</tr>
+<tr>
+<td><img src="kinematic_path.gif" width="100%"></td>
+<td>
+
+https://github.com/ALGuea/MotionPlanner/raw/main/mujoco_sim.mp4
+
+</td>
+</tr>
+</table>
+
+## Tracking fidelity
+
+Commanded joint angles (kinematic plan, blue) vs. the achieved MuJoCo joint
+positions (orange). Per-joint error is the RMS deviation as a percentage of that
+joint's travel.
+
+![Joint tracking: kinematic trajectory vs MuJoCo physics](tracking_error.png)
+
+The tuned servos (`kp_scale=10`, `kv_scale=0.5`) keep the physics on the planned
+path almost everywhere:
+
+- **Mean absolute tracking error ≈ 0.0012 rad**, peak ≈ 0.0058 rad over the run.
+- Every actuated joint tracks within **~0.4 %** of its range.
+- On the moving joints (pan, lift, elbow, wrist 1/3) the orange and blue curves are
+  visually indistinguishable — the lag the physics introduces is sub-degree.
+- `wrist_2` reports 1.1 % only because it barely moves (commanded travel ~1e-4 rad);
+  1.1 % of a near-zero range is a microscopic absolute error, visible as the
+  noise-floor wiggle on the magnified y-axis — not a real tracking problem.
+
+## Actuator effort and headroom
+
+Per-joint actuator torque during the run, with the model's hard force limits drawn
+in red. The right axis shows the same trace as a percentage of the limit.
+
+![Actuator force during MuJoCo tracking](joint_forces.png)
+
+The motion stays well within the UR10e's torque envelope — the most-loaded joint
+(elbow) peaks at just over a third of its limit:
+
+| Joint           | Peak torque | Force limit | Utilization |
+| --------------- | ----------- | ----------- | ----------- |
+| shoulder_pan    | 46.2 Nm     | ±330 Nm     | 14 %        |
+| shoulder_lift   | 96.5 Nm     | ±330 Nm     | 29 %        |
+| elbow           | 54.9 Nm     | ±150 Nm     | 37 %        |
+| wrist_1         | 7.4 Nm      | ±56 Nm      | 13 %        |
+| wrist_2         | 0.1 Nm      | ±56 Nm      | 0 %         |
+| wrist_3         | 7.2 Nm      | ±56 Nm      | 13 %        |
+
+Torque scales with the mass each joint carries: the proximal shoulder/elbow joints
+hold up the whole arm and do most of the work, while the wrists carry almost
+nothing. The large remaining headroom means the plan could be run faster (higher
+joint velocities/accelerations) before the actuators saturate.
+
+> **Note on "sensed" values.** The UR10e scene defines no `<sensor>` elements, so the
+> achieved positions and torques are read straight from MuJoCo's state (`data.qpos`,
+> `data.actuator_force`). For an ideal joint that is exactly what a `<jointpos>` /
+> `<actuatorfrc>` sensor reports — those sensors are clones of the underlying
+> joint/actuator data (default `noise=0`) — so the metrics here are the true
+> simulator quantities, not a re-echo of the command.
+
+## How it fits together
 
 ```
-planner.py                          sandbox.py                         visuals.py
-TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── tracking data ──▶ visual outputs
-(kinematic plan)                    (MuJoCo physics tracking)          (rendering/plots)
+planner.py                          sandbox.py                      visuals.py
+TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── data/media ──▶ tracking + force plots
+(roboticstoolbox, IK)               (MuJoCo physics)                 (renders, graphs)
 ```
 
-## Components
-
-### `planner.py` — `TrajectoryPlanner`
-Generates the kinematic trajectory using
-[Robotics Toolbox for Python](https://github.com/petercorke/robotics-toolbox-python)
-(`roboticstoolbox`) and `spatialmath`:
-
-1. Starts from a fixed joint pose `q_start`; computes the end-effector frame via
-   forward kinematics (`fkine`).
-2. Defines Cartesian waypoints by offsetting that frame (`Tx`/`Ty`) — a small
-   square/diagonal path — each tagged with a gripper on/off state.
-3. Solves inverse kinematics (`ik_LM`) at each waypoint.
-4. Interpolates between waypoints with quintic joint trajectories (`jtraj`,
-   `steps` points each) for smooth motion.
-5. Optionally appends a 7th "gripper" channel (`use_gripper`).
-6. Helpers to plot the EE path in 3D and animate it in the toolbox's PyPlot backend.
-
-### `sandbox.py` — `MujocoSimulator`
-Tracks the planned joint trajectory in MuJoCo physics using the
-`mujoco_menagerie` UR10e scene:
-
-- Loads the model and steps through the trajectory by feeding each planned joint
-  vector into `data.ctrl` (the position actuators).
-- Applies runtime actuator tuning to the UR10e position servos. The default
-  scales are `kp_scale=10`, `kv_scale=0.5`, and `force_scale=1`, which reduce
-  tracking lag without editing the external `mujoco_menagerie` model files.
-- `TrajectoryIterator` walks the trajectory and holds the last pose once it runs out.
-- Collects per-step data (time, `qpos`, `qvel`) for later analysis.
-- `record_video` runs headless and delegates visual outputs to `visuals.py`.
-
-### `visuals.py`
-Creates the supporting visuals for the pipeline outputs.
-
-## Running
-
-Interactive:
-
-```fish
-python sandbox.py                 # MuJoCo viewer
-python planner.py                 # 3D plot + PyPlot animation
-python sandbox.py --scene my_scene.xml   # use a custom scene
-```
-
-### Recording videos
-
-```fish
-# Kinematic path from roboticstoolbox -> kinematic_path.gif (1280x720 by default)
-python planner.py --video
-
-# MuJoCo physics sim -> mujoco_sim.mp4 (headless offscreen render)
-MUJOCO_GL=egl python sandbox.py --record
-
-# Physics sim + tracking-error graph, settling free objects on camera
-MUJOCO_GL=egl python sandbox.py --record --error-plot --force-plot --settle-steps 300
-```
-
-Both `--video` and `--record` take an optional filename. On headless machines set
-`MUJOCO_GL=egl` (or `osmesa`) so the offscreen renderer can create a GL context.
-
-**Actuator tuning.** The MuJoCo recorder/viewer defaults to tuned position-servo
-gains: `--actuator-kp-scale 10`, `--actuator-kv-scale 0.5`, and
-`--actuator-force-scale 1`. Pass `--actuator-kp-scale 1 --actuator-kv-scale 1`
-to compare against the untuned menagerie defaults.
+- **`planner.py`** — builds the Cartesian waypoints, solves IK (`ik_LM`), and stitches
+  them with quintic joint trajectories (`jtraj`) into the smooth plan.
+- **`sandbox.py`** — loads the `mujoco_menagerie` UR10e scene, scales the
+  position-servo gains at runtime, steps the physics, and logs commanded vs. achieved
+  joint state plus actuator force.
+- **`visuals.py`** — renders the MuJoCo video and draws the tracking / force plots
+  above.
 
 ## Dependencies
 
-- `roboticstoolbox-python`, `spatialmath-python`
-- `mujoco`
-- `matplotlib`, `numpy`
-- `imageio` (with the ffmpeg plugin for `.mp4`: `pip install 'imageio[ffmpeg]'`) —
-  for MuJoCo video recording
-- A sibling checkout of
-  [`mujoco_menagerie`](https://github.com/google-deepmind/mujoco_menagerie) at
-  `../mujoco_menagerie`
+`roboticstoolbox-python`, `spatialmath-python`, `mujoco`, `matplotlib`, `numpy`,
+`imageio[ffmpeg]`, and a sibling checkout of
+[`mujoco_menagerie`](https://github.com/google-deepmind/mujoco_menagerie) at
+`../mujoco_menagerie`.
+</content>
