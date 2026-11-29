@@ -36,20 +36,24 @@ simulation, not read from the plan.
 
 ## How it works
 
-**Motion.** Each cycle picks a carton, lifts it straight up, carries it at a
-fixed height, and lowers it straight onto its slot. Moves blend at the corners,
-so the arm doesn't stop between them. Inverse kinematics stays on the arm's
-current configuration, so the carry never flips the wrist.
+The cell plans the arm's motion first, then tracks it in physics.
 
-**Control.** Joint position servos get velocity feedforward and model-based
-torque feedforward: arm inertia, Coriolis terms, and the held carton as a point
-mass, the way a UR controller compensates its payload. Gravity compensation
-counts against each joint's torque limit, so a joint saturates where a real
-motor would.
+**Plan.** Before the simulation starts, each cycle becomes a joint trajectory.
+Inverse kinematics runs on the same UR10e model as the physics. The arm lifts
+the carton straight up, carries it at a fixed height, and lowers it straight
+onto its slot. Moves blend at the corners, so the arm doesn't stop between
+them.
+
+**Track.** MuJoCo's joint servos follow the planned trajectory. Each joint's
+torque is capped at the UR10e's limit, so an overloaded joint falls behind the
+plan, as a real motor would. The servos also get the torque the planned motion
+needs, including the carton's weight, so they don't wait for an error to build
+up.
 
 **Gripper.** The cups seal only when the plate sits flat on a carton top: a gap
-of 6 mm or less and a tilt of 8° or less. Then a weld holds the carton until
-release.
+of 6 mm or less and a tilt of 8° or less. A weld then holds the carton until
+release. The weld stands in for the suction, so it can't drop a carton. The
+sweep checks the grip force against the cups' holding force instead.
 
 **Conveyor.** The robot program waits at the pick until the photo-eye reports a
 carton. At 80 % speed the belt keeps up, so the robot never waits.
