@@ -199,4 +199,3 @@ TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── data/media
 `imageio[ffmpeg]`, and a sibling checkout of
 [`mujoco_menagerie`](https://github.com/google-deepmind/mujoco_menagerie) at
 `../mujoco_menagerie`.
-</content>
