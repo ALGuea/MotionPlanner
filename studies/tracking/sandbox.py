@@ -2,6 +2,8 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 import time
+from pathlib import Path
+
 from planner import TrajectoryPlanner
 from visuals import (
     DEFAULT_MUJOCO_CAMERA,
@@ -9,6 +11,11 @@ from visuals import (
     save_force_plot,
     save_tracking_plot,
 )
+
+# mujoco_menagerie is checked out next to the repo: <repo>/../mujoco_menagerie
+MENAGERIE = Path(__file__).resolve().parents[3] / 'mujoco_menagerie'
+UR10E_SCENE = MENAGERIE / 'universal_robots_ur10e' / 'scene.xml'
+
 
 class TrajectoryIterator:
     def __init__(self, trajectory):
@@ -212,7 +219,7 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="UR10e MuJoCo trajectory sandbox")
-    parser.add_argument('--scene', default='../mujoco_menagerie/universal_robots_ur10e/scene.xml',
+    parser.add_argument('--scene', default=str(UR10E_SCENE),
                         help="Path to the MuJoCo scene XML")
     parser.add_argument('--steps', type=int, default=300,
                         help="Interpolation steps between waypoints")
