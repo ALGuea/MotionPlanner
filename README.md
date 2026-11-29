@@ -2,6 +2,8 @@
 
 ![A UR10e lifts a carton off the conveyor and stacks it on the third layer of the pallet](media/pallet_cycle.gif)
 
+https://github.com/user-attachments/assets/61339fae-a621-4636-93ef-048e22def4f4
+
 A UR10e with a vacuum gripper picks cartons off a live conveyor and stacks a
 full pallet of 24. Everything runs in MuJoCo physics: the belt, the photo-eye,
 the suction cups, and the arm. The arm follows its program through joint
