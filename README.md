@@ -4,6 +4,11 @@
 
 https://github.com/user-attachments/assets/4a24a6dc-76da-439c-bfe8-18f000c1e446
 
+This project asks two things. Does the arm still follow its planned motion once
+real physics drives it? And how heavy can a carton get before the arm starts to
+lag or a joint runs out of torque? Short answers: yes, to within half a
+milliradian, and 13 kg at 80 % speed.
+
 A UR10e with a vacuum gripper picks cartons off a live conveyor and stacks a
 full pallet of 24. Everything runs in MuJoCo physics: the belt, the photo-eye,
 the suction cups, and the arm. The arm follows its program through joint
