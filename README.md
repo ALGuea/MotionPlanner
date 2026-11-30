@@ -50,13 +50,13 @@ The full palletizing program is solved offline into joint trajectories, then tra
 
 The controller, per joint:
 
-$$
+```math
 \tau = \operatorname{sat}_{\tau_{\max}}\Big(
 \underbrace{K_p\,(q_d - q) + K_d\,(\dot q_d - \dot q)}_{\text{PD feedback}}
 + \underbrace{M(q)\,\ddot q_d + c(q,\dot q) + J_c^{\top} m_c\,(J_c\,\ddot q_d - g)}_{\text{inverse-dynamics feedforward}}
 + \underbrace{g_{\text{arm}}(q)}_{\text{gravity comp.}}
 \Big)
-$$
+```
 
 ## Payload and speed sweep
 
