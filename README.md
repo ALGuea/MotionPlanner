@@ -10,7 +10,7 @@ Kinematic plans always look clean on paper. The point here is checking what surv
 
 | Baseline run (5 kg cartons, 80% rated speed) | |
 | --- | --- |
-| Throughput | 467 cartons/hr (7.7 s per carton) |
+| Cartons per hour | 467 (7.7 s per carton) |
 | Full pallet | 24 cartons, 3 interlocked layers, 185 s |
 | Placement error | ≤ 0.2 mm from target slot across all 24 cartons |
 | Tracking error | 0.47 mrad (~0.03°) peak, target vs. measured joint angle |
@@ -33,10 +33,30 @@ Best case by design: the simulation has perfect sensing and calibration, and the
 
 The full palletizing program is solved offline into joint trajectories, then tracked in MuJoCo physics.
 
-- **Plan:** Each cycle defines a few Cartesian waypoints (pickup, lift, and pallet placement) as targets for the IK solver, lifting straight off the belt, carrying at a fixed height, and dropping vertically onto the slot with blended corners so the arm stays moving. Once generated, the joint trajectory is sent to MuJoCo for full-dynamics tracking using a PD + inverse-dynamics feedforward controller rather than kinematic playback.
-- **Track:** Position servos follow the trajectory with velocity and inverse-dynamics torque feedforward (arm dynamics + held carton mass). Gravity compensation counts inside each joint's `forcerange` cap, so an overloaded joint saturates and falls behind the plan.
-- **Gripper:** Suction seals when the plate sits square on a carton (≤ 6 mm gap, ≤ 8° tilt) via a MuJoCo `weld` constraint. A weld can't drop a box mid-air, so the sweep checks peak constraint force against the cups' theoretical 434 N holding force instead.
-- **Conveyor:** The arm waits at the pick approach until the photo-eye detects a carton. At 80% speed the belt outpaces the cycle, so there's zero wait time.
+- **Plan**
+  - IK targets a few Cartesian waypoints per cycle: pickup, lift, and pallet placement.
+  - The arm lifts straight off the belt, carries at a fixed height, and drops vertically onto the slot.
+  - Blended corners keep the arm moving between moves.
+- **Track**
+  - The joint trajectory runs in full MuJoCo dynamics, not kinematic playback.
+  - Controller: PD on position and velocity error, plus inverse-dynamics feedforward (arm dynamics + held carton mass).
+  - Gravity compensation counts inside each joint's `forcerange` cap, so an overloaded joint saturates and falls behind the plan.
+- **Gripper**
+  - Suction seals when the plate sits square on a carton (≤ 6 mm gap, ≤ 8° tilt), through a MuJoCo `weld` constraint.
+  - A weld can't drop a box mid-air, so the sweep checks peak constraint force against the cups' theoretical 434 N holding force instead.
+- **Conveyor**
+  - The arm waits at the pick approach until the photo-eye detects a carton.
+  - At 80% speed the belt outpaces the cycle, so there's zero wait time.
+
+The controller, per joint:
+
+$$
+\tau = \operatorname{sat}_{\tau_{\max}}\Big(
+\underbrace{K_p\,(q_d - q) + K_d\,(\dot q_d - \dot q)}_{\text{PD feedback}}
++ \underbrace{M(q)\,\ddot q_d + c(q,\dot q) + J_c^{\top} m_c\,(J_c\,\ddot q_d - g)}_{\text{inverse-dynamics feedforward}}
++ \underbrace{g_{\text{arm}}(q)}_{\text{gravity comp.}}
+\Big)
+$$
 
 ## Payload and speed sweep
 
@@ -44,14 +64,14 @@ One clean nominal run doesn't show the safety margin. To map the failure boundar
 
 ![Peak joint torque against carton mass, and the heaviest carton at each speed](media/sweep.png)
 
-| Speed | Max carton | Throughput | Limiting joint |
+| Speed | Max carton | Cartons per hour | Limiting joint |
 | --- | --- | --- | --- |
-| 50% | 15 kg | 299 / hr | elbow |
-| 60% | 14 kg | 356 / hr | elbow |
-| 70% | 14 kg | 412 / hr | elbow |
-| 80% | 13 kg | 467 / hr | elbow |
-| 90% | 12 kg | 521 / hr | elbow |
-| 100% | 11 kg | 575 / hr | shoulder |
+| 50% | 15 kg | 299 | elbow |
+| 60% | 14 kg | 356 | elbow |
+| 70% | 14 kg | 412 | elbow |
+| 80% | 13 kg | 467 | elbow |
+| 90% | 12 kg | 521 | elbow |
+| 100% | 11 kg | 575 | shoulder |
 
 The UR10e is rated for 12.5 kg at the flange; subtracting the 0.77 kg vacuum plate leaves 11.7 kg for the carton. Up through 90% speed, joint torque has headroom past that rating, so the spec sheet is the binding limit. At 100% speed the dynamic load catches up and shoulder torque caps the carton at 11 kg.
 
