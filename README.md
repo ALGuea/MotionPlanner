@@ -2,7 +2,7 @@
 
 ![A UR10e lifts a carton off the conveyor and stacks it on the third layer of the pallet](media/pallet_cycle.gif)
 
-https://github.com/user-attachments/assets/4a24a6dc-76da-439c-bfe8-18f000c1e446
+https://github.com/user-attachments/assets/93333753-bc98-4899-8e4c-21f03267615c
 
 A UR10e palletizing cell running end-to-end in MuJoCo physics: live belt conveyor, photo-eye trigger, four-cup vacuum gripper, and torque-limited joint servos stacking 24 cartons onto a half-EUR pallet.
 
