@@ -4,122 +4,75 @@
 
 https://github.com/user-attachments/assets/4a24a6dc-76da-439c-bfe8-18f000c1e446
 
-This project asks two things. Does the arm still follow its planned motion once
-real physics drives it? And how heavy can a carton get before the arm starts to
-lag or a joint runs out of torque? Short answers: yes, to within half a
-milliradian, and 13 kg at 80 % speed.
+A UR10e palletizing cell running end-to-end in MuJoCo physics: live belt conveyor, photo-eye trigger, four-cup vacuum gripper, and torque-limited joint servos stacking 24 cartons onto a half-EUR pallet.
 
-A UR10e with a vacuum gripper picks cartons off a live conveyor and stacks a
-full pallet of 24. Everything runs in MuJoCo physics: the belt, the photo-eye,
-the suction cups, and the arm. The arm follows its program through joint
-servos with real torque limits, so every number below is measured in the
-simulation, not read from the plan.
+Kinematic plans always look clean on paper. The point here is checking what survives once real dynamics, contact forces, and joint torque limits are in the loop: how tightly the arm tracks its trajectory under load, and how heavy a carton gets before a joint saturates or lags. Every number below is measured directly from the physics simulation, not pulled from the planner.
 
-| 5 kg cartons, 80 % of rated speed | |
+| Baseline run (5 kg cartons, 80% rated speed) | |
 | --- | --- |
-| Throughput | 467 cartons per hour, 7.7 s per carton |
-| Full pallet | 24 cartons in 3 interlocked layers, 185 s |
-| Placement | every carton within 0.2 mm of its slot |
-| Tracking error | 0.47 mrad peak, joint target vs measured position |
-| Peak joint torque | 62 % of the limit, shoulder |
-| Heaviest carton | 13 kg at 80 % speed, 15 kg at 50 % |
-| Collisions | none |
+| Throughput | 467 cartons/hr (7.7 s per carton) |
+| Full pallet | 24 cartons, 3 interlocked layers, 185 s |
+| Placement error | ≤ 0.2 mm from target slot across all 24 cartons |
+| Tracking error | 0.47 mrad (~0.03°) peak, target vs. measured joint angle |
+| Peak joint torque | 62% of limit (shoulder) |
+| Max carton mass | 13 kg at 80% speed, 15 kg at 50% (torque limit; the UR rating is lower, see below) |
+| Collisions | 0 |
+
+Best case by design: the simulation has perfect sensing and calibration, and the feedforward uses the simulator's own model. A real cell would show more error.
 
 ## The cell
 
 ![The palletizing cell: a UR10e on a pedestal between the infeed conveyor and the pallet](media/cell_hero.png)
 
-- **Robot:** a UR10e from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie)
-  on a 0.6 m pedestal, with a four-cup vacuum plate.
-- **Infeed:** a case sealer feeds a belt conveyor. A photo-eye 30 mm before the
-  end stop sees each carton arrive. The belt stops 0.12 s later and restarts
-  when the robot lifts the carton clear.
-- **Pallet:** a half-EUR pallet with 3 layers of 8 cartons (0.30 × 0.20 × 0.15 m).
-  Each layer turns against the one below, so the stack interlocks. Cartons sit
-  5 mm apart.
-- **Cell:** safety fence, control cabinet, and a stack of empty pallets.
+- **Robot:** UR10e from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) on a 0.6 m pedestal, fitted with a four-cup vacuum plate.
+- **Infeed:** Case sealer feeding a belt conveyor. A photo-eye sits 30 mm ahead of the end stop; once a carton breaks the beam, the belt runs on for 0.12 s to seat it, stops, and restarts once the arm lifts the carton clear.
+- **Pallet:** Half-EUR pallet stacked 3 layers high, 8 cartons per layer (0.30 × 0.20 × 0.15 m, 5 mm slot gaps). Alternating layer orientations interlock the stack.
+- **Layout:** Safety fence, control cabinet, and empty pallet stack.
 
 ## How it works
 
-The cell plans the arm's motion first, then tracks it in physics.
+The full palletizing program is solved offline into joint trajectories, then tracked in MuJoCo physics.
 
-**Plan.** Before the simulation starts, each cycle becomes a joint trajectory.
-Inverse kinematics runs on the same UR10e model as the physics. The arm lifts
-the carton straight up, carries it at a fixed height, and lowers it straight
-onto its slot. Moves blend at the corners, so the arm doesn't stop between
-them.
-
-**Track.** MuJoCo's joint servos follow the planned trajectory. Each joint's
-torque is capped at the UR10e's limit, so an overloaded joint falls behind the
-plan, as a real motor would. The servos also get the torque the planned motion
-needs, including the carton's weight, so they don't wait for an error to build
-up.
-
-**Gripper.** The cups seal only when the plate sits flat on a carton top: a gap
-of 6 mm or less and a tilt of 8° or less. A weld then holds the carton until
-release. The weld stands in for the suction, so it can't drop a carton. The
-sweep checks the grip force against the cups' holding force instead.
-
-**Conveyor.** The robot program waits at the pick until the photo-eye reports a
-carton. At 80 % speed the belt keeps up, so the robot never waits.
+- **Plan:** Each cycle defines a few Cartesian waypoints (pickup, lift, and pallet placement) as targets for the IK solver, lifting straight off the belt, carrying at a fixed height, and dropping vertically onto the slot with blended corners so the arm stays moving. Once generated, the joint trajectory is sent to MuJoCo for full-dynamics tracking using a PD + inverse-dynamics feedforward controller rather than kinematic playback.
+- **Track:** Position servos follow the trajectory with velocity and inverse-dynamics torque feedforward (arm dynamics + held carton mass). Gravity compensation counts inside each joint's `forcerange` cap, so an overloaded joint saturates and falls behind the plan.
+- **Gripper:** Suction seals when the plate sits square on a carton (≤ 6 mm gap, ≤ 8° tilt) via a MuJoCo `weld` constraint. A weld can't drop a box mid-air, so the sweep checks peak constraint force against the cups' theoretical 434 N holding force instead.
+- **Conveyor:** The arm waits at the pick approach until the photo-eye detects a carton. At 80% speed the belt outpaces the cycle, so there's zero wait time.
 
 ## Payload and speed sweep
 
-The sweep simulates 90 full pallets: speeds from 50 % to 100 % and cartons from
-2 to 16 kg. A run passes when no joint reaches its torque limit, every carton
-lands within 1 mm of its slot, every grip seals, and nothing collides.
+One clean nominal run doesn't show the safety margin. To map the failure boundary in simulation, the sweep simulates 90 full pallets across 50%–100% speed and 2–16 kg carton mass. A run passes only if no joint hits 100% torque, every carton lands within 1 mm of its slot, every vacuum seal engages, and nothing collides.
 
 ![Peak joint torque against carton mass, and the heaviest carton at each speed](media/sweep.png)
 
-| Speed | Heaviest carton | Cartons per hour | Limiting joint |
+| Speed | Max carton | Throughput | Limiting joint |
 | --- | --- | --- | --- |
-| 50 % | 15 kg | 299 | elbow |
-| 60 % | 14 kg | 356 | elbow |
-| 70 % | 14 kg | 412 | elbow |
-| 80 % | 13 kg | 467 | elbow |
-| 90 % | 12 kg | 521 | elbow |
-| 100 % | 11 kg | 575 | shoulder |
+| 50% | 15 kg | 299 / hr | elbow |
+| 60% | 14 kg | 356 / hr | elbow |
+| 70% | 14 kg | 412 / hr | elbow |
+| 80% | 13 kg | 467 / hr | elbow |
+| 90% | 12 kg | 521 / hr | elbow |
+| 100% | 11 kg | 575 / hr | shoulder |
 
-The UR10e is rated for 12.5 kg including the tool, which leaves 11.7 kg for the
-carton. Up to 90 % speed the torque limits allow more than that, so the rating
-sets the limit. At full speed the shoulder torque limits the carton to 11 kg.
+The UR10e is rated for 12.5 kg at the flange; subtracting the 0.77 kg vacuum plate leaves 11.7 kg for the carton. Up through 90% speed, joint torque has headroom past that rating, so the spec sheet is the binding limit. At 100% speed the dynamic load catches up and shoulder torque caps the carton at 11 kg.
 
-Every passing run placed its cartons within 0.3 mm. The peak grip force stayed
-below 42 % of the cups' theoretical holding force of 434 N.
+Across every passing run, worst-case placement error stayed under 0.3 mm, and peak grip load stayed below 42% of the cups' theoretical 434 N holding force.
 
-## Engineering notes
+## Limits of the model
 
-- **Measure tracking error at the control tick.** Logging after the physics
-  step counted one 2 ms step of motion as error, about 4.5 mrad. The real peak
-  is under 0.5 mrad.
-- **Solve path IK tightly.** A loose IK tolerance left jitter between path
-  samples. Differentiating the path turned that jitter into torque spikes: a
-  77 % wrist torque peak was mostly noise.
-- **Let the arm settle before release.** A carton released while the arm still
-  moved landed up to 1 mm off its slot. A 0.12 s dwell fixed it.
-- **Hold the carton stiffly.** At full speed the carton swayed 5 mm on a soft
-  vacuum weld and brushed its neighbour on the pallet. A stiffer weld cut the
-  sway to 0.8 mm.
-
-The cell's source code isn't public. The servo tracking study below includes
-its full source.
+- **Gripper:** a weld constraint stands in for suction. It can't leak or drop a carton, so the sweep checks grip force instead.
+- **Drives:** joints have torque caps but no motor or drive model: no speed-torque curve, current limits, or protective stops.
+- **Sensing:** joint states are exact, and the feedforward uses the simulator's own model, so tracking and placement are best-case numbers.
+- **Contacts:** MuJoCo's soft contact model, with one friction value for every carton.
 
 ## Earlier study: servo tracking
 
-The scripts for this study are in [`studies/tracking/`](studies/tracking/).
+Scripts and plots live in [`studies/tracking/`](studies/tracking/).
 
-Physics-based trajectory tracking in MuJoCo for the **Universal Robots UR10e** arm.
-A kinematic plan (inverse kinematics + quintic joint interpolation) is generated
-offline, then played back through the MuJoCo position servos so the **physics** has
-to actually follow it. The interesting part is not the motion — it's how faithfully
-the simulated dynamics track the commanded path and how much actuator effort that
-costs.
+This is the standalone prototype the palletizing cell grew out of: plan a joint trajectory offline on roboticstoolbox's UR10 (IK + quintic interpolation), run it through the position servos of MuJoCo's UR10e, and measure how closely the dynamics actually follow it and how much actuator torque it costs. The study compares joint angles only, so the two arms' different link lengths don't affect the results.
 
 ### Plan vs. physics
 
-The left clip is the pure kinematic plan (`roboticstoolbox`, no dynamics). The right
-clip is the same joint path executed in MuJoCo physics under tuned position-servo
-actuators.
+Left: pure kinematic path from `roboticstoolbox` (no dynamics). Right: the same joint trajectory executed in MuJoCo through tuned position servos.
 
 <table>
 <tr>
@@ -138,53 +91,36 @@ actuators.
 
 ### Tracking fidelity
 
-Commanded joint angles (kinematic plan, blue) vs. the achieved MuJoCo joint
-positions (orange). Per-joint error is the RMS deviation as a percentage of that
-joint's travel.
+Commanded joint angles (blue) vs. achieved MuJoCo `qpos` (orange). Per-joint error is RMS deviation as a percentage of that joint's travel.
 
 ![Joint tracking: kinematic trajectory vs MuJoCo physics](studies/tracking/tracking_error.png)
 
-The tuned servos (`kp_scale=10`, `kv_scale=0.5`) keep the physics on the planned
-path almost everywhere:
+With tuned servo gains (`kp_scale=10`, `kv_scale=0.5`), the physics stays locked to the plan:
 
-- **Mean absolute tracking error ≈ 0.0012 rad**, peak ≈ 0.0058 rad over the run.
-- Every actuated joint tracks within **~0.4 %** of its range.
-- On the moving joints (pan, lift, elbow, wrist 1/3) the orange and blue curves are
-  visually indistinguishable — the lag the physics introduces is sub-degree.
-- `wrist_2` reports 1.1 % only because it barely moves (commanded travel ~1e-4 rad);
-  1.1 % of a near-zero range is a microscopic absolute error, visible as the
-  noise-floor wiggle on the magnified y-axis — not a real tracking problem.
+- **Mean absolute error:** ~0.0012 rad (0.0058 rad peak).
+- **Moving joints** (pan, lift, elbow, wrist 1/3): all within ~0.4% of range. Blue and orange sit right on top of each other, with sub-degree lag.
+- **`wrist_2` (1.1%):** artifact of dividing by near-zero travel (~1e-4 rad). Just noise-floor wiggle on a zoomed y-axis.
 
 ### Actuator effort and headroom
 
-Per-joint actuator torque during the run, with the model's hard force limits drawn
-in red. The right axis shows the same trace as a percentage of the limit.
+Per-joint actuator torque against MuJoCo's hard force limits (red), with percent utilization on the right axis.
 
 ![Actuator force during MuJoCo tracking](studies/tracking/joint_forces.png)
 
-The motion stays well within the UR10e's torque envelope — the most-loaded joint
-(elbow) peaks at just over a third of its limit:
+Peak load lands on the elbow at 37% of its limit — plenty of headroom to push speeds and accelerations higher before saturating anything.
 
 | Joint           | Peak torque | Force limit | Utilization |
 | --------------- | ----------- | ----------- | ----------- |
-| shoulder_pan    | 46.2 Nm     | ±330 Nm     | 14 %        |
-| shoulder_lift   | 96.5 Nm     | ±330 Nm     | 29 %        |
-| elbow           | 54.9 Nm     | ±150 Nm     | 37 %        |
-| wrist_1         | 7.4 Nm      | ±56 Nm      | 13 %        |
-| wrist_2         | 0.1 Nm      | ±56 Nm      | 0 %         |
-| wrist_3         | 7.2 Nm      | ±56 Nm      | 13 %        |
+| shoulder_pan    | 46.2 Nm     | ±330 Nm     | 14%         |
+| shoulder_lift   | 96.5 Nm     | ±330 Nm     | 29%         |
+| elbow           | 54.9 Nm     | ±150 Nm     | 37%         |
+| wrist_1         | 7.4 Nm      | ±56 Nm      | 13%         |
+| wrist_2         | 0.1 Nm      | ±56 Nm      | 0%          |
+| wrist_3         | 7.2 Nm      | ±56 Nm      | 13%         |
 
-Torque scales with the mass each joint carries: the proximal shoulder/elbow joints
-hold up the whole arm and do most of the work, while the wrists carry almost
-nothing. The large remaining headroom means the plan could be run faster (higher
-joint velocities/accelerations) before the actuators saturate.
+Torque scales with carried mass: shoulder and elbow haul the arm, wrists barely register.
 
-> **Note on "sensed" values.** The UR10e scene defines no `<sensor>` elements, so the
-> achieved positions and torques are read straight from MuJoCo's state (`data.qpos`,
-> `data.actuator_force`). For an ideal joint that is exactly what a `<jointpos>` /
-> `<actuatorfrc>` sensor reports — those sensors are clones of the underlying
-> joint/actuator data (default `noise=0`) — so the metrics here are the true
-> simulator quantities, not a re-echo of the command.
+> **Note on measurements:** The UR10e XML defines no `<sensor>` tags, so joint positions and torques come straight from `data.qpos` and `data.actuator_force`. With ideal sensors (`noise=0`), MuJoCo's `<jointpos>` and `<actuatorfrc>` sensors are just pass-throughs of those same state arrays — these are real simulated dynamics, not echoed commands.
 
 ### How it fits together
 
@@ -194,13 +130,9 @@ TrajectoryPlanner  ── joint path ──▶ MujocoSimulator ── data/media
 (roboticstoolbox, IK)               (MuJoCo physics)                 (renders, graphs)
 ```
 
-- **`planner.py`** — builds the Cartesian waypoints, solves IK (`ik_LM`), and stitches
-  them with quintic joint trajectories (`jtraj`) into the smooth plan.
-- **`sandbox.py`** — loads the `mujoco_menagerie` UR10e scene, scales the
-  position-servo gains at runtime, steps the physics, and logs commanded vs. achieved
-  joint state plus actuator force.
-- **`visuals.py`** — renders the MuJoCo video and draws the tracking / force plots
-  above.
+- **`planner.py`** — defines Cartesian waypoints, solves IK (`ik_LM`), and stitches them with quintic joint trajectories (`jtraj`).
+- **`sandbox.py`** — loads the `mujoco_menagerie` UR10e scene, scales servo gains at runtime, steps the sim, and logs commanded vs. achieved state and actuator forces.
+- **`visuals.py`** — renders the sim video and generates the tracking and torque plots.
 
 ### Dependencies
 
